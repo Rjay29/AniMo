@@ -2,9 +2,9 @@
 
 <img src="frontend/shared/assets/logo.png" alt="AniMo logo" width="120" />
 
-# AniMo local marketplace demo
+# AniMo farm marketplace
 
-> A full-stack local marketplace for browsing farm products and farmers, discovering recipes and meal kits, placing demo orders, and managing everything from a private admin dashboard.
+> A full-stack marketplace for browsing farm products and farmers, discovering recipes and meal kits, placing demo orders, and managing everything from a private admin dashboard.
 
 > Note: the logo is not finished yet.
 
@@ -29,7 +29,7 @@ AniMo is a responsive Filipino farm-marketplace demo built with HTML, CSS, brows
 
 - **Guest:** opening `http://127.0.0.1:8000` goes straight to AniMo Home. Anyone can browse products, farmers, recipes, meal kits, and the local map. Opening the cart, checkout, profile, chat, or farmer dashboard redirects to the sign-in page first.
 - **Buyer:** browse listings, register with name, username, profile picture, email or Philippine mobile, verify the on-page demo OTP, accept the terms, then sign in.
-- **Farmer:** choose Farmer during registration and submit farm details, a government ID, proof of address, bank proof, and (for groups) DA accreditation. Documents are stored under private `data\farmer-documents\`; an admin must approve the application before the farmer can sign in.
+- **Farmer:** choose Farmer during registration and submit farm details, a government ID, proof of address, bank proof, and (for groups) DA accreditation. Documents are stored under the private runtime data directory's `farmer-documents/`; an admin must approve the application before the farmer can sign in.
 - **Farmer dashboard:** create product/recipe/meal-kit submissions, edit stock/listings, manage order delivery, and chat. New submissions remain hidden until an admin approves them.
 - **Admin:** review farmer documents and listing submissions, manage catalog records and order delivery, and edit assistant help data.
 - **Profiles:** signed-in users can edit their profile name, upload or remove a profile picture, and see their orders.
@@ -101,7 +101,7 @@ node backend/server.js
 
 </details>
 
-The server finds `frontend/`, `data/`, and `.env` from its own location, so it also works when started from another folder (for example `cd backend` then `node server.js`).
+The server finds `frontend/` and `.env` from its own location, so it also works when started from another folder (for example `cd backend` then `node server.js`). Runtime data is stored in `data/` by default, or in `ANIMO_DATA_DIR` when configured.
 
 The admin settings are optional for browsing, but without them there is no administrator account.
 
@@ -110,10 +110,10 @@ The admin settings are optional for browsing, but without them there is no admin
 **4.** To use the admin dashboard, copy the private administrator URL printed in the terminal:
 
 ```text
-Private administrator sign-in: http://127.0.0.1:8000/control/<random code>
+Private administrator sign-in path: /control/<random code>
 ```
 
-Open it and sign in with the configured admin credentials. The URL changes every time the server restarts. Do not expose the development server to the internet.
+Open that path on the same origin as the site and sign in with the configured admin credentials. The path changes every time the server restarts. Do not expose the local development server directly to the internet.
 
 **5.** Stop the server with **Ctrl+C**.
 
@@ -138,13 +138,30 @@ It always has built-in AniMo catalog/help answers and exact-match Assistant Data
 
 Without a key, or when Gemini fails or is busy, the server still runs and the assistant uses its built-in answers. The chat header then shows `AI offline · set GEMINI_API_KEY` (or `AI busy` when the free usage limit is reached). Guests can use the assistant; each visitor is limited to 8 messages per minute, and messages are capped at 500 characters.
 
+### Host AniMo for remote users (Render)
+
+The repository includes [`render.yaml`](render.yaml) to deploy AniMo as a public Render web service. A persistent disk stores the SQLite databases, farmer documents, and uploaded images across restarts and deploys. The service runs a single instance because this app uses local SQLite storage.
+
+1. Commit and push this repository to GitHub.
+2. In Render, choose **New → Blueprint**, connect the repository, and select the `main` branch.
+3. Set `ANIMO_ADMIN_USERNAME` and `ANIMO_ADMIN_PASSWORD` when prompted. Use a new administrator username and a unique password of at least 12 characters. `GEMINI_API_KEY` is optional.
+4. Deploy the Blueprint. When the deployment is live, open the `onrender.com` URL shown in the Render dashboard and share it with visitors.
+5. To sign in as the administrator, open the private `/control/<random code>` path printed in the service logs, appended to the site's public URL. The path changes whenever the server restarts.
+
+The Blueprint uses a paid Render web service and persistent disk; check Render's current pricing before deploying. Keep the disk attached and back up its mounted data directory. Do not run multiple instances or remove the persistent disk: either can cause lost or inconsistent data.
+
+This makes the current demo reachable over HTTPS, but it does not turn its demo-only workflows into production services: OTP codes are shown on-screen, payment options are labels only, and the platform does not provide production-grade account recovery, email/SMS delivery, payment processing, or marketplace compliance. Review privacy, legal, security, and operational requirements before accepting real users or sensitive information.
+
 ### Environment variables
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `ANIMO_ADMIN_USERNAME` | (none) | Administrator username (3–32 letters, numbers, `.`, `_`, `-`) |
 | `ANIMO_ADMIN_PASSWORD` | (none) | Administrator password, 12+ characters |
-| `PORT` | `8000` | Server port (always bound to `127.0.0.1`) |
+| `PORT` | `8000` | Server port |
+| `ANIMO_DATA_DIR` | Project `data/` folder | Directory for SQLite databases, private farmer documents, and uploaded images |
+| `HOST` | `127.0.0.1` | Network interface to listen on; use `0.0.0.0` only behind a hosting platform or trusted reverse proxy |
+| `TRUST_PROXY` | `false` | Trust the reverse proxy's `X-Forwarded-Proto` header for HTTPS origin checks |
 | `GEMINI_API_KEY` | (none) | Google Gemini API key for the assistant. Read only by the server |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name (letters, numbers, `.` and `-` only) |
 
@@ -201,7 +218,7 @@ Website URLs match the paths inside `frontend/`: `frontend/pages/home/home.html`
 
 ## 💾 Data Storage
 
-The databases are **not tracked in Git**. On first run the server creates three separate databases in `data/` and seeds them with the demo catalog and assistant knowledge:
+The databases are **not tracked in Git**. On first run the server creates three separate databases in `data/` (or `ANIMO_DATA_DIR` if configured) and seeds them with the demo catalog and assistant knowledge:
 
 | File | Contents |
 |------|----------|
@@ -209,7 +226,7 @@ The databases are **not tracked in Git**. On first run the server creates three 
 | `listings.sqlite` | Products, farmers, recipes, meal kits, image paths, listing owner and review status, seed settings |
 | `ai.sqlite` | Assistant knowledge entries and cached map search locations |
 
-Also in `data/`:
+Also in the runtime data directory:
 
 - `farmer-documents/`: farmer verification files (government ID, proof of address, bank proof, DA accreditation). These stay outside the static asset tree and are only served to the admin.
 - `catalog-image-map.json` and `expanded-demo-data.js`: demo catalog seed data (tracked in Git; the server needs them to start).
@@ -217,17 +234,17 @@ Also in `data/`:
 Notes:
 
 - SQLite may also create `*.sqlite-shm` and `*.sqlite-wal` files while running. This is normal; they belong to the database and are not tracked either.
-- **Back up** by stopping the server, then copying the whole `data/` folder.
-- **Start fresh** by stopping the server, then deleting `data/*.sqlite*` (all `.sqlite`, `-shm`, and `-wal` files together). The next start creates and seeds new databases. Your accounts, orders, and chats are lost, so back up first if you need them.
+- **Back up** by stopping the server, then copying the whole runtime data folder (`data/` by default).
+- **Start fresh** by stopping the server, then deleting `*.sqlite*` from the runtime data folder (all `.sqlite`, `-shm`, and `-wal` files together). The next start creates and seeds new databases. Your accounts, orders, and chats are lost, so back up first if you need them.
 - ⚠️ `data/` contains personal information (orders, contacts, farmer documents). **Keep it private.**
 
-Uploaded catalog/profile images are validated and saved as files beneath their matching `frontend\shared\assets\` subfolders. Existing local visuals are organized under `frontend\shared\assets\`: brand/profile photos at the root and categorized `icons\`, `marketplace\`, `farmers\`, `recipes\`, and `meal_kits\` folders. The Home map loads Leaflet from unpkg and map data/tiles from OpenStreetMap-compatible services; these are the only required third-party map assets/services.
+Uploaded catalog/profile images are validated and saved under the runtime data folder's `uploads/` subdirectory; they're served without exposing that directory. Existing local visuals are organized under `frontend\shared\assets\`: brand/profile photos at the root and categorized `icons\`, `marketplace\`, `farmers\`, `recipes\`, and `meal_kits\` folders. The Home map loads Leaflet from unpkg and map data/tiles from OpenStreetMap-compatible services; these are the only required third-party map assets/services.
 
 ---
 
 ## 🛠️ Admin Dashboard
 
-Start the server with the admin variables set, open the **private administrator URL printed in the terminal** (`/control/<random code>`), and sign in. The old `/admin/` address no longer works. While you are signed in as the administrator, the **Admin dashboard** button in the navbar also opens it.
+Start the server with the admin variables set, open the **private administrator sign-in path printed in the terminal** (`/control/<random code>`), and sign in. The old `/admin/` address no longer works. While you are signed in as the administrator, the **Admin dashboard** button in the navbar also opens it.
 
 | Tool | What you can do |
 |------|-----------------|
@@ -237,7 +254,7 @@ Start the server with the admin variables set, open the **private administrator 
 | 🧾 Orders | Change order and delivery status |
 | 🤖 Assistant data | Add, edit, enable, or remove the assistant's knowledge entries |
 
-Customer profile pictures are managed by users on their own profile page and saved in `frontend/shared/assets/profiles/`.
+Customer profile pictures are managed by users on their own profile page and saved in the runtime data folder's `uploads/profiles/`.
 
 ---
 
@@ -257,9 +274,9 @@ Customer profile pictures are managed by users on their own profile page and sav
 - Passwords are **hashed**, not reversibly encrypted, with a random salt per user.
 - Repeated failed sign-ins are temporarily locked out.
 - The admin dashboard is only reachable through a random `/control/<code>` URL that changes on every restart, and only for the administrator account.
-- Farmer verification documents are kept in `data/farmer-documents/` and are only served to the admin.
-- The server binds only to `127.0.0.1` and is meant for **local development and demos**.
-- 🚫 **Do not expose this server to the internet.** A public deployment needs HTTPS, secure hosting, backups, monitoring, production-grade rate limiting, and a reviewed security setup.
+- Farmer verification documents are kept in the runtime data folder's `farmer-documents/` and are only served to the admin.
+- The server binds only to `127.0.0.1` by default. For public hosting, use the included Render Blueprint (which binds to `0.0.0.0` behind Render's HTTPS proxy) and persistent storage.
+- Do not expose a local development server directly to the internet. Public hosting still needs backups, monitoring, production-grade rate limiting, and a reviewed security setup.
 - Checkout records demo orders and **does not process payments**.
 - The Gemini API key stays on the server: it is read from `.env` (or the terminal), sent only to Google in a request header, and never included in pages, browser scripts, or logs.
 - When a key is set, each assistant question, recent chat turns, and matching catalog/help snippets are sent to Google. Account details (names, emails, addresses, orders) are never sent. On the **free tier, Google may use this content to improve its products**, so the chat panel asks users not to type personal information.
@@ -272,7 +289,7 @@ Customer profile pictures are managed by users on their own profile page and sav
 |---------|-----|
 | `Cannot find module 'node:sqlite'` | Upgrade to Node.js 22.13 or newer |
 | Login or profile pages don't work | Use `http://127.0.0.1:8000`, not a `file://` path |
-| Can't find the admin dashboard | Use the `Private administrator sign-in` URL printed in the terminal; `/admin/` is no longer used |
+| Can't find the admin dashboard | Use the `Private administrator sign-in path` printed in the terminal; `/admin/` is no longer used |
 | Admin URL stopped working | It changes on every restart; copy the new one from the terminal |
 | Can't sign in as admin | Set both admin settings in `.env` (or the terminal) before `node backend/server.js`; password must be 12+ characters. If the admin already existed, its original password still applies |
 | Server stops with an admin username error | That username already belongs to a customer account; choose another |
@@ -291,7 +308,7 @@ Customer profile pictures are managed by users on their own profile page and sav
 - `.env` is listed in `.gitignore`, so local settings files are not committed. Check with `git check-ignore .env`.
 - The SQLite databases (`data/*.sqlite*`) are **no longer tracked**. Each computer keeps its own local databases, which the server creates on first run. They contain password hashes, sessions, contacts, and orders, so never commit them. Copies pushed earlier remain in Git history.
 - ⚠️ **Back up `data/` before pulling the commit that untracked the databases.** When Git applies that change it deletes the tracked database files from your working folder. Stop the server, copy `data/` somewhere outside the repo, pull, then copy your `*.sqlite` files back (or skip that and let the server create fresh ones).
-- Uploaded personal files are ignored too: `data/farmer-documents/`, `frontend/shared/assets/profiles/`, and new uploads saved as `frontend/shared/assets/*/upload-*`.
+- Uploaded personal files are ignored too: `data/farmer-documents/`, `data/uploads/`, `frontend/shared/assets/profiles/`, and legacy uploads saved as `frontend/shared/assets/*/upload-*`.
 - To clean up after local testing, stop the server and delete `data/*.sqlite*`; the next start recreates them. `git restore data/` no longer applies to the databases.
 - Add files by name instead of `git add .`.
 

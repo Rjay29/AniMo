@@ -27,10 +27,11 @@ const { createExpandedDemoData } = require('../data/expanded-demo-data');
 const projectRoot = resolve(__dirname, '..');
 // Web root: only files inside frontend/ can be served by URL.
 const frontendRoot = resolve(projectRoot, 'frontend');
-// Database Directory (local databases, farmer documents, and seed files)
-const dataDirectory = resolve(projectRoot, 'data');
+// Runtime Data Directory (SQLite databases, private documents, and uploaded images)
+const dataDirectory = resolve(process.env.ANIMO_DATA_DIR || resolve(projectRoot, 'data'));
 // Server Configuration
 const port = Number(process.env.PORT || 8000);
+const host = process.env.HOST || '127.0.0.1';
 // Session Timing
 const sessionLifetime = 7 * 24 * 60 * 60 * 1000;
 // Request Limits
@@ -187,7 +188,7 @@ aiDb.exec(`
 `);
 
 // Catalog Image Data
-const uniqueCatalogImages = JSON.parse(readFileSync(resolve(dataDirectory, 'catalog-image-map.json'), 'utf8'));
+const uniqueCatalogImages = JSON.parse(readFileSync(resolve(projectRoot, 'data', 'catalog-image-map.json'), 'utf8'));
 const builtInImages = {
   products: {
     ...uniqueCatalogImages.products,
@@ -422,8 +423,12 @@ function requireSameOrigin(request) {
   if (!origin) return true;
   try {
     const parsed = new URL(origin);
+    const forwardedProtocol = process.env.TRUST_PROXY === 'true'
+      ? request.headers['x-forwarded-proto']?.split(',')[0].trim()
+      : null;
+    const requestProtocol = request.socket.encrypted || forwardedProtocol === 'https' ? 'https:' : 'http:';
     return parsed.host === request.headers.host
-      && parsed.protocol === (request.socket.encrypted ? 'https:' : 'http:');
+      && parsed.protocol === requestProtocol;
   } catch {
     return false;
   }
@@ -459,6 +464,17 @@ function readListing(row) {
 
 // Types Data
 const types = new Set(['products', 'farmers', 'recipes', 'recipePackages']);
+const uploadedImagePattern = /^\/shared\/assets\/(marketplace|farmers|recipes|meal_kits|profiles)\/(upload-[A-Za-z0-9_-]+\.(?:webp|png|jpg))$/;
+
+function imageFilePath(imagePath) {
+  const uploadedImageMatch = uploadedImagePattern.exec(imagePath);
+  if (uploadedImageMatch) {
+    const persistentFile = resolve(dataDirectory, 'uploads', uploadedImageMatch[1], uploadedImageMatch[2]);
+    if (existsSync(persistentFile)) return persistentFile;
+  }
+  return resolve(frontendRoot, `.${imagePath}`);
+}
+
 // Username Validation
 const usernamePattern = /^[a-zA-Z0-9._-]{3,32}$/;
 // Scrypt Dummy Data
@@ -487,7 +503,7 @@ function validImage(image, folder) {
   }
   if (image.startsWith('/shared/assets/')) {
     const match = new RegExp(`^/shared/assets/${folder}/[A-Za-z0-9._-]+\\.(?:webp|png|jpe?g)$`).exec(image);
-    if (!match || !existsSync(resolve(frontendRoot, `.${image}`))) {
+    if (!match || !existsSync(imageFilePath(image))) {
       throw Object.assign(new Error('Choose a valid image from this listing folder.'), { status: 400 });
     }
     return image;
@@ -506,7 +522,7 @@ function storeImage(folder, identifier, image) {
   if (!match) throw Object.assign(new Error('Image must be JPG, PNG, or WebP.'), { status: 400 });
   const extension = match[1] === 'jpeg' ? 'jpg' : match[1];
   const filename = `upload-${String(identifier).replace(/[^a-zA-Z0-9_-]/g, '-')}-${randomBytes(8).toString('hex')}.${extension}`;
-  const directory = resolve(frontendRoot, 'shared', 'assets', folder);
+  const directory = resolve(dataDirectory, 'uploads', folder);
   mkdirSync(directory, { recursive: true });
   writeFileSync(resolve(directory, filename), Buffer.from(match[2], 'base64'), { flag: 'wx' });
   return `/shared/assets/${folder}/${filename}`;
@@ -514,9 +530,9 @@ function storeImage(folder, identifier, image) {
 
 // Element Removal Uploaded Image
 function removeUploadedImage(imagePath) {
-  const match = /^\/shared\/assets\/(marketplace|farmers|recipes|meal_kits|profiles)\/(upload-[A-Za-z0-9_-]+)\.(?:webp|png|jpg)$/.exec(imagePath || '');
+  const match = uploadedImagePattern.exec(imagePath || '');
   if (!match) return;
-  const file = resolve(frontendRoot, 'shared', 'assets', match[1], `${match[2]}${extname(imagePath)}`);
+  const file = imageFilePath(imagePath);
   if (!existsSync(file)) return;
   try {
     unlinkSync(file);
@@ -2116,9 +2132,12 @@ function serveStatic(request, response, url, user) {
     return response.writeHead(400).end('Bad request');
   }
   if (pathname.startsWith('/shared/assets/profiles/') && !user) return response.writeHead(404).end('Not found');
-  // Only files inside frontend/ are served; backend/, data/, and .env are outside the web root.
-  const file = resolve(frontendRoot, `.${pathname}`);
-  if (!file.startsWith(`${frontendRoot}${sep}`) || file === frontendRoot) return response.writeHead(403).end('Forbidden');
+  // Uploaded assets are served from persistent data storage; all other files stay inside frontend/.
+  const uploadedImageMatch = uploadedImagePattern.test(pathname);
+  const file = uploadedImageMatch ? imageFilePath(pathname) : resolve(frontendRoot, `.${pathname}`);
+  const uploadsRoot = resolve(dataDirectory, 'uploads');
+  const allowedRoot = uploadedImageMatch && file.startsWith(`${uploadsRoot}${sep}`) ? uploadsRoot : frontendRoot;
+  if (!file.startsWith(`${allowedRoot}${sep}`) || file === allowedRoot) return response.writeHead(403).end('Forbidden');
   if (!existsSync(file)) return response.writeHead(404).end('Not found');
   const extension = extname(file).toLowerCase();
   if (!mimeTypes[extension]) return response.writeHead(404).end('Not found');
@@ -2155,9 +2174,12 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`AniMo is available at http://127.0.0.1:${port}`);
-  console.log(`Private administrator sign-in: http://127.0.0.1:${port}${privateAdminPath}`);
+server.listen(port, host, () => {
+  console.log(`AniMo is listening on ${host}:${port}`);
+  if (host === '127.0.0.1' || host === 'localhost') {
+    console.log(`Open http://127.0.0.1:${port} to use AniMo.`);
+  }
+  console.log(`Private administrator sign-in path: ${privateAdminPath}`);
   console.log(`User, listing, and AI databases are stored separately in ${dataDirectory}`);
   if (!process.env.ANIMO_ADMIN_USERNAME) console.warn('Set ANIMO_ADMIN_USERNAME and ANIMO_ADMIN_PASSWORD to enable the private administrator route.');
   console.log(geminiApiKey

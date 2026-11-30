@@ -6,6 +6,8 @@ data/*.sqlite
 data/*.sqlite-shm
 data/*.sqlite-wal
 data/*.sqlite-journal
+data/uploads/
+/storage/
 
 # Uploaded personal data and user uploads
 data/farmer-documents/
