@@ -1,5 +1,5 @@
 // Runtime Dependencies
-const { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, scryptSync, timingSafeEqual } = require('node:crypto');
 // Runtime Dependencies
 const { createServer } = require('node:http');
 // Runtime Dependencies
@@ -533,7 +533,6 @@ const scryptDummy = hashPassword('AniMo invalid login timing value');
 // Login Attempts Data
 const loginAttempts = new Map();
 const otpRateBuckets = new Map();
-const otpHashSecret = randomBytes(32);
 // Mime Types Data
 const mimeTypes = {
   '.css': 'text/css; charset=utf-8',
@@ -744,10 +743,6 @@ function consumeOtpRateLimit(key, limit, windowMs) {
   return 0;
 }
 
-function hashOtpCode(challengeId, code) {
-  return createHmac('sha256', otpHashSecret).update(`${challengeId}:${code}`).digest();
-}
-
 function firebaseClientConfig() {
   const { FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID, FIREBASE_APP_ID } = process.env;
   if (![FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID, FIREBASE_APP_ID].every(Boolean)) return null;
@@ -779,7 +774,7 @@ function decodeFirebaseTokenClaims(idToken) {
   }
 }
 
-async function lookupFirebasePhone(idToken) {
+async function lookupFirebaseUser(idToken) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
@@ -1479,6 +1474,14 @@ async function handleApi(request, response, url) {
     return jsonResponse(response, 403, { error: 'Request origin was rejected.' });
   }
 
+  if (method === 'GET' && pathname === '/api/auth/firebase-config') {
+    const firebaseConfig = firebaseClientConfig();
+    if (!firebaseConfig) {
+      return jsonResponse(response, 503, { error: 'Firebase Authentication is not configured. Set the Firebase web app values on the server.' });
+    }
+    return jsonResponse(response, 200, { firebaseConfig });
+  }
+
   if (method === 'POST' && pathname === '/api/auth/otp/send') {
     const body = await readJson(request);
     const contact = normalizeContact(body.contact);
@@ -1486,18 +1489,15 @@ async function handleApi(request, response, url) {
       return jsonResponse(response, 400, { error: 'Enter a valid email address or Philippine mobile number (09XXXXXXXXX or +639XXXXXXXXX).' });
     }
     if (body.privacyNoticeAccepted !== true || body.privacyNoticeVersion !== privacyNoticeVersion) {
-      return jsonResponse(response, 400, { error: 'Read and accept the current Privacy Notice before requesting a verification code.' });
+      return jsonResponse(response, 400, { error: 'Read and accept the current Privacy Notice before requesting verification.' });
     }
     if (await usersDb.prepare('SELECT 1 FROM profiles WHERE contact = ?').get(contact)) {
       return jsonResponse(response, 409, { error: 'That email address or phone number is already in use.' });
     }
     const channel = contact.includes('@') ? 'email' : 'phone';
-    const firebaseConfig = channel === 'phone' ? firebaseClientConfig() : null;
-    if (channel === 'email' && (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL)) {
-      return jsonResponse(response, 503, { error: 'Email verification is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL on the server.' });
-    }
-    if (channel === 'phone' && !firebaseConfig) {
-      return jsonResponse(response, 503, { error: 'Phone verification is not configured. Set the Firebase web app values on the server.' });
+    const firebaseConfig = firebaseClientConfig();
+    if (!firebaseConfig) {
+      return jsonResponse(response, 503, { error: 'Firebase Authentication is not configured. Set the Firebase web app values on the server.' });
     }
     const windowMs = 15 * 60 * 1000;
     const remoteAddress = request.socket.remoteAddress || 'unknown';
@@ -1511,38 +1511,9 @@ async function handleApi(request, response, url) {
       });
     }
     const challengeId = randomBytes(18).toString('hex');
-    const code = String(randomInt(0, 1000000)).padStart(6, '0');
     const expiresAt = Date.now() + otpLifetime;
     const privacyConsentAt = Date.now();
-    const codeHash = hashOtpCode(challengeId, channel === 'email' ? code : randomBytes(32).toString('hex')).toString('hex');
-    if (channel === 'email') {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10000);
-      let sent = false;
-      try {
-        const providerResponse = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            from: process.env.RESEND_FROM_EMAIL,
-            to: [contact],
-            subject: 'Your AniMo verification code',
-            text: `Your AniMo verification code is ${code}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
-            html: `<p>Your AniMo verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. If you did not request this code, you can ignore this email.</p>`
-          }),
-          signal: controller.signal
-        });
-        sent = providerResponse.ok;
-      } catch {
-        sent = false;
-      } finally {
-        clearTimeout(timeout);
-      }
-      if (!sent) return jsonResponse(response, 502, { error: 'AniMo could not deliver the verification email. Check the Resend sender configuration and try again.' });
-    }
+    const codeHash = randomBytes(32).toString('hex');
     await usersDb.prepare(`
       DELETE FROM farmer_documents
       WHERE challenge_id IN (SELECT id FROM otp_challenges WHERE contact = ? OR expires_at < ?)
@@ -1555,9 +1526,9 @@ async function handleApi(request, response, url) {
       contact,
       expiresInSeconds: 600,
       channel,
-      ...(channel === 'phone' ? { firebaseConfig } : {}),
+      firebaseConfig,
       notice: channel === 'email'
-        ? 'A verification code was sent to your email address.'
+        ? 'Firebase sent a verification link to your email address. Open it to continue.'
         : 'Phone verification is configured; the browser will request Firebase SMS after reCAPTCHA.'
     });
   }
@@ -1578,40 +1549,43 @@ async function handleApi(request, response, url) {
     const body = await readJson(request);
     const challenge = await usersDb.prepare('SELECT * FROM otp_challenges WHERE id = ?').get(body.challengeId);
     if (!challenge || challenge.expires_at <= Date.now() || challenge.attempts >= 5) {
-      return jsonResponse(response, 400, { error: 'This code has expired or reached its attempt limit. Request a new code.' });
+      return jsonResponse(response, 400, { error: 'This verification challenge has expired or reached its attempt limit. Start again.' });
     }
     let matches = false;
-    if (challenge.channel === 'phone') {
-      if (typeof body.firebaseIdToken === 'string' && body.firebaseIdToken.length <= 5000 && process.env.FIREBASE_API_KEY) {
-        let firebaseUser;
-        try {
-          firebaseUser = await lookupFirebasePhone(body.firebaseIdToken);
-        } catch {
-          return jsonResponse(response, 502, { error: 'Firebase phone verification is temporarily unavailable. Please try again.' });
-        }
-        const claims = decodeFirebaseTokenClaims(body.firebaseIdToken);
-        const authTime = claims?.auth_time;
-        const firebaseClaims = claims?.firebase;
-        const freshPhoneSignIn = firebaseClaims?.sign_in_provider === 'phone'
-          && Number.isSafeInteger(challenge.privacy_consent_at)
-          && typeof authTime === 'number'
-          && Number.isInteger(authTime)
-          && authTime >= Math.floor(challenge.privacy_consent_at / 1000);
-        matches = !!firebaseUser
-          && claims?.aud === process.env.FIREBASE_PROJECT_ID
-          && claims?.iss === `https://securetoken.google.com/${process.env.FIREBASE_PROJECT_ID}`
-          && claims?.sub === firebaseUser.localId
-          && freshPhoneSignIn
-          && normalizeContact(firebaseUser.phoneNumber) === challenge.contact;
+    if (['email', 'phone'].includes(challenge.channel)
+      && typeof body.firebaseIdToken === 'string'
+      && body.firebaseIdToken.length <= 5000
+      && process.env.FIREBASE_API_KEY) {
+      let firebaseUser;
+      try {
+        firebaseUser = await lookupFirebaseUser(body.firebaseIdToken);
+      } catch {
+        return jsonResponse(response, 502, { error: 'Firebase verification is temporarily unavailable. Please try again.' });
       }
-    } else {
-      const supplied = typeof body.code === 'string' ? body.code : '';
-      const expectedHash = hashOtpCode(challenge.id, supplied);
-      matches = timingSafeEqual(expectedHash, Buffer.from(challenge.code_hash, 'hex'));
+      const claims = decodeFirebaseTokenClaims(body.firebaseIdToken);
+      const authTime = claims?.auth_time;
+      const firebaseClaims = claims?.firebase;
+      const expectedProvider = challenge.channel === 'phone' ? 'phone' : 'password';
+      const freshFirebaseSignIn = firebaseClaims?.sign_in_provider === expectedProvider
+        && Number.isSafeInteger(challenge.privacy_consent_at)
+        && typeof authTime === 'number'
+        && Number.isInteger(authTime)
+        && authTime >= Math.floor(challenge.privacy_consent_at / 1000);
+      const verifiedContact = challenge.channel === 'phone'
+        ? normalizeContact(firebaseUser?.phoneNumber)
+        : firebaseUser?.emailVerified === true
+          ? normalizeContact(firebaseUser.email)
+          : null;
+      matches = !!firebaseUser
+        && claims?.aud === process.env.FIREBASE_PROJECT_ID
+        && claims?.iss === `https://securetoken.google.com/${process.env.FIREBASE_PROJECT_ID}`
+        && claims?.sub === firebaseUser.localId
+        && freshFirebaseSignIn
+        && verifiedContact === challenge.contact;
     }
     if (!matches) {
       await usersDb.prepare('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?').run(challenge.id);
-      return jsonResponse(response, 400, { error: 'The verification code is incorrect.' });
+      return jsonResponse(response, 400, { error: 'This verification did not match the requested contact.' });
     }
     await usersDb.prepare('UPDATE otp_challenges SET verified = 1 WHERE id = ?').run(challenge.id);
     return jsonResponse(response, 200, { verified: true, contact: challenge.contact });
