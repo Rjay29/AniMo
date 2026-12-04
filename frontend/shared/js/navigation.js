@@ -133,6 +133,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const navActions = document.querySelector('.nav-actions');
+  const currentPath = window.location.pathname;
+  const requiresLogin = new Set([
+    '/pages/cart/cart.html',
+    '/pages/checkout/checkout.html',
+    '/pages/profile/profile.html',
+    '/pages/chat/chat.html',
+    '/pages/farmer-dashboard/farmer-dashboard.html'
+  ]).has(currentPath);
+  const loginUrl = `/pages/login/login.html?next=${encodeURIComponent(currentPath + window.location.search)}`;
   const savedTheme = localStorage.getItem('animo-theme');
   if (savedTheme === 'dark') document.documentElement.dataset.theme = 'dark';
   const savedAccessibility = JSON.parse(localStorage.getItem('animo-accessibility') || '{}');
@@ -188,7 +197,15 @@ document.addEventListener('DOMContentLoaded', () => {
       return user;
     };
     window.aniMoSessionUser().then((user) => {
-      if (!user) { setGuestMode(); return; }
+      if (!user) {
+        setGuestMode();
+        if (requiresLogin) window.location.replace(loginUrl);
+        return;
+      }
+      if (currentPath === '/pages/farmer-dashboard/farmer-dashboard.html' && user.role !== 'farmer') {
+        window.location.replace('/pages/home/home.html');
+        return;
+      }
       setAuthMode(user);
       const accountLink = document.createElement('a');
       accountLink.className = 'profile-avatar-link';

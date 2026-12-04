@@ -215,6 +215,7 @@ document.addEventListener('DOMContentLoaded', () => {
           story: form.elements.farmerStory.value
         };
       }
+      status.textContent = 'Creating your account…';
       const result = await window.aniMoApi('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(body)

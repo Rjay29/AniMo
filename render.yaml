@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: animo
+    runtime: node
+    region: singapore
+    plan: starter
+    branch: main
+    buildCommand: echo "No build step required"
+    startCommand: node backend/server.js
+    healthCheckPath: /api/health
+    disk:
+      name: animo-data
+      mountPath: /opt/render/project/src/storage
+      sizeGB: 1
+    envVars:
+      - key: ANIMO_DATA_DIR
+        value: /opt/render/project/src/storage
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: ANIMO_ADMIN_USERNAME
+        sync: false
+      - key: ANIMO_ADMIN_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

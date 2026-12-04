@@ -1,0 +1,8 @@
+.env
+.env.*
+data/*.sqlite*
+data/uploads/
+data/farmer-documents/
+node_modules/
+.git/
+.vercel/
