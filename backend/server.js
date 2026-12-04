@@ -22,6 +22,7 @@ if (process.env.NODE_ENV !== 'test') {
 }
 const { createDatabase, dataDirectory, closeDatabases: closeDatabaseClients, isRemote } = require('./database');
 const { createExpandedDemoData } = require('../data/expanded-demo-data');
+const { combineReviewStats } = require('./review-summary');
 
 // Project Paths
 // Every path is built from this file's own folder (backend/), so the server works from any working directory.
@@ -134,6 +135,15 @@ await usersDb.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, listing_id)
   );
+  CREATE TABLE IF NOT EXISTS demo_reviews (
+    id TEXT PRIMARY KEY,
+    listing_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS demo_reviews_listing_idx ON demo_reviews(listing_id, created_at DESC);
   CREATE TABLE IF NOT EXISTS uploads (
     id TEXT PRIMARY KEY,
     folder TEXT NOT NULL CHECK (folder IN ('marketplace', 'farmers', 'recipes', 'meal_kits', 'profiles')),
@@ -670,15 +680,20 @@ async function listCatalog(includePending = false) {
   ).all(...(includePending ? [] : ['approved']));
   for (const row of rows) catalog[row.type].push(readListing(row));
   catalog.ingredients = [...new Set(catalog.recipes.flatMap((recipe) => recipe.ingredients || []))];
-  // Ratings shown in AniMo come only from saved buyer reviews; preset seed ratings are ignored.
+  // Listing ratings combine saved customer reviews and separately labeled demo reviews.
   const reviewStats = new Map((await usersDb.prepare(
     'SELECT listing_id, AVG(rating) AS average, COUNT(*) AS count FROM reviews GROUP BY listing_id'
   ).all()).map((row) => [row.listing_id, row]));
+  const demoReviewStats = new Map((await usersDb.prepare(
+    'SELECT listing_id, AVG(rating) AS average, COUNT(*) AS count FROM demo_reviews GROUP BY listing_id'
+  ).all()).map((row) => [row.listing_id, row]));
   for (const collection of [catalog.products, catalog.farmers, catalog.recipes, catalog.recipePackages]) {
     for (const listing of collection) {
-      const stats = reviewStats.get(listing.id);
-      listing.rating = stats ? Math.round(stats.average * 10) / 10 : null;
-      listing.reviewCount = stats ? stats.count : 0;
+      const summary = combineReviewStats(reviewStats.get(listing.id), demoReviewStats.get(listing.id));
+      listing.rating = summary.rating;
+      listing.reviewCount = summary.count;
+      listing.realReviewCount = summary.realCount;
+      listing.demoReviewCount = summary.demoCount;
     }
   }
   return catalog;
@@ -1888,8 +1903,18 @@ async function handleApi(request, response, url) {
       FROM reviews JOIN profiles ON profiles.user_id = reviews.user_id
       WHERE reviews.listing_id = ? ORDER BY reviews.created_at DESC
     `).all(listingId);
-    const reviews = saved;
-    const average = reviews.length ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length : null;
+    const demo = await usersDb.prepare(`
+      SELECT id, listing_id AS listingId, rating, comment, created_at, display_name AS displayName
+      FROM demo_reviews WHERE listing_id = ? ORDER BY created_at DESC
+    `).all(listingId);
+    const reviews = [
+      ...saved.map((review) => ({ ...review, isDemo: false })),
+      ...demo.map((review) => ({ ...review, isDemo: true }))
+    ].sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)));
+    const summary = combineReviewStats(
+      { average: saved.reduce((sum, review) => sum + review.rating, 0) / (saved.length || 1), count: saved.length },
+      { average: demo.reduce((sum, review) => sum + review.rating, 0) / (demo.length || 1), count: demo.length }
+    );
     const counts = await listingOrderCounts();
     let canReview = false;
     if (user) {
@@ -1903,8 +1928,7 @@ async function handleApi(request, response, url) {
     }
     return jsonResponse(response, 200, {
       reviews,
-      count: reviews.length,
-      rating: average ? Math.round(average * 10) / 10 : null,
+      ...summary,
       orderCount: counts.get(listingId) || 0,
       canReview
     });

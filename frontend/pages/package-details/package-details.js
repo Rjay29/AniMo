@@ -19,7 +19,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <h1>${ui.escapeHTML(pkg.name)}</h1>
         <p>${ui.escapeHTML(pkg.description)}</p>
         <div class="price detail-price">${formatCurrency(pkg.price)}</div>
-        <p>Listing information and availability may be illustrative. Confirm ingredients, price, and fulfillment with the seller.</p>
+        <p>Contact the grower to confirm ingredients, price, and fulfillment options.</p>
         <h2>Package ingredients</h2>
         <ul>${products.map((product) => `<li${Number(product.stock) < 1 ? ' class="sold-out"' : ''}>${ui.escapeHTML(product.name)} · seller-listed location: ${ui.escapeHTML(product.location)} · ${Number(product.stock) < 1 ? 'Listed as sold out' : `Listed stock: ${ui.escapeHTML(product.stock)}`}</li>`).join('')}</ul>
         ${unavailable.length ? `<p class="sold-out" role="status">Listed as unavailable: ${unavailable.map((product) => ui.escapeHTML(product.name)).join(', ')}.</p>` : ''}

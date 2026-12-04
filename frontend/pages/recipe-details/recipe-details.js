@@ -37,7 +37,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <strong>Order this recipe</strong>
           <p>${products.length
             ? `Add ${products.map((product) => ui.escapeHTML(product.name)).join(', ')} from local sellers to your cart.`
-            : 'No matching sample products are available to order for this recipe.'}</p>
+            : 'No matching products are available to order for this recipe yet.'}</p>
           <button class="btn btn-primary" type="button" id="orderRecipeButton" ${available.length ? '' : 'disabled'}>Add available ingredients to cart</button>
         </div>
         <div class="detail-actions"><a href="../recipe-discovery/recipe-discovery.html" class="btn btn-secondary">Back to recipes</a></div>

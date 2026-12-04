@@ -80,9 +80,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!selected.size) return;
     const ingredients = [...selected];
     const generated = {
-      id: `ai-recipe-${Date.now()}`,
-      name: `AniMo AI-inspired ${ingredients[0]} dish`,
-      category: 'AI-inspired sample',
+      id: `recipe-idea-${Date.now()}`,
+      name: `AniMo ${ingredients[0]} recipe idea`,
+      category: 'Recipe idea',
       time: '25 min',
       difficulty: 'Easy',
       ingredients,
@@ -93,7 +93,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           && Number(product.stock) > 0
         ))?.id;
       }).filter(Boolean),
-      description: `A sample recipe idea using ${ingredients.join(', ')}.`,
+      description: `A simple recipe idea using ${ingredients.join(', ')}.`,
       steps: [
         `Wash and prepare the selected ingredients: ${ingredients.join(', ')}.`,
         'Warm a pan or pot and add a little cooking oil or water.',

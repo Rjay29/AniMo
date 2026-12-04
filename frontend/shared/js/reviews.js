@@ -34,7 +34,9 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="review-summary-score">${Number(result.rating).toFixed(1)}</div>
         <div>
           <div class="review-summary-stars">${stars(result.rating, 'lg')}</div>
-          <p class="review-summary-meta">${count(result.count, 'rating')} · ${count(result.orderCount, 'placed order')}</p>
+          <p class="review-summary-meta">${result.realCount
+            ? `${count(result.realCount, 'customer rating')}${result.demoCount ? ` · ${count(result.demoCount, 'sample rating')} · not customer feedback` : ` · ${count(result.orderCount, 'placed order')}`}`
+            : `${count(result.demoCount, 'sample rating')} · not customer feedback`}</p>
         </div>
       </div>`;
     list.innerHTML = result.reviews.length ? result.reviews.map((review) => `
@@ -42,7 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="product-review-head">
           <div>
             <strong class="product-review-name">${escape(review.displayName)}</strong>
-            <div class="product-review-meta">Order marked complete in AniMo · ${escape(review.created_at)}</div>
+            <div class="product-review-meta">${review.isDemo ? 'Sample content · not customer feedback' : `Order marked complete in AniMo · ${escape(review.created_at)}`}</div>
           </div>
           <div class="product-review-rating">${stars(review.rating)}<span>${review.rating}/5</span></div>
         </div>

@@ -30,7 +30,7 @@ const farmers = [
   type: 'Sample seller',
   location,
   specialty,
-  story: `Illustrative seller profile for ${specialty.toLowerCase()} in ${location}. Details are not independently verified.`,
+  story: `A local grower focused on ${specialty.toLowerCase()} in ${location}.`,
   rating: Number((4.2 + ((index * 7) % 8) / 10).toFixed(1)),
   latitude,
   longitude

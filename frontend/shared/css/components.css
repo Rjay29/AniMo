@@ -148,6 +148,7 @@
 .rating-stars-lg { --star-size: 20px; }
 .rating-summary { display: inline-flex; align-items: center; gap: 6px; }
 .rating-value { font-weight: 700; }
+.rating-sample-label { color: var(--muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
 .rating-none { color: var(--muted); font-weight: 600; white-space: nowrap; }
 
 /* A checkmark only on positive badges (e.g. "Delivery available", "Delivered"). */
