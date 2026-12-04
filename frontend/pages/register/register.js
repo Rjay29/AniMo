@@ -118,6 +118,15 @@ document.addEventListener('DOMContentLoaded', () => {
     return { name: file.name, data: await readFile(file) };
   }
 
+  async function uploadFarmerDocument(inputName, purpose, label) {
+    const document = await documentValue(inputName, label);
+    const result = await window.aniMoApi('/api/auth/otp/documents', {
+      method: 'POST',
+      body: JSON.stringify({ challengeId, purpose, document })
+    });
+    return result.documentId;
+  }
+
   // Registration Submission
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -149,15 +158,17 @@ document.addEventListener('DOMContentLoaded', () => {
           specialty: form.elements.farmerSpecialty.value,
           story: form.elements.farmerStory.value
         };
+        status.textContent = 'Uploading verification documents securely…';
         body.documents = {
-          governmentId: await documentValue('governmentId', 'government-issued ID'),
-          proofOfAddress: await documentValue('proofOfAddress', 'proof of address'),
-          bankProof: await documentValue('bankProof', 'bank account proof')
+          governmentId: await uploadFarmerDocument('governmentId', 'governmentId', 'government-issued ID'),
+          proofOfAddress: await uploadFarmerDocument('proofOfAddress', 'proofOfAddress', 'proof of address'),
+          bankProof: await uploadFarmerDocument('bankProof', 'bankProof', 'bank account proof')
         };
         if (applicantType.value === 'group') {
-          body.documents.daAccreditation = await documentValue('daAccreditation', 'DA accreditation');
+          body.documents.daAccreditation = await uploadFarmerDocument('daAccreditation', 'daAccreditation', 'DA accreditation');
         }
       }
+      status.textContent = 'Creating your account…';
       const result = await window.aniMoApi('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(body)

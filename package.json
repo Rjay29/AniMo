@@ -1,0 +1,16 @@
+{
+  "name": "animo-marketplace",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node backend/server.js",
+    "test": "node --test",
+    "migrate:turso": "node scripts/migrate-local-to-turso.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15"
+  }
+}

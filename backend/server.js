@@ -3,9 +3,7 @@ const { createHash, randomBytes, scryptSync, timingSafeEqual } = require('node:c
 // Runtime Dependencies
 const { createServer } = require('node:http');
 // Runtime Dependencies
-const { DatabaseSync } = require('node:sqlite');
-// Runtime Dependencies
-const { readFileSync, writeFileSync, unlinkSync, mkdirSync, existsSync } = require('node:fs');
+const { readFileSync, existsSync } = require('node:fs');
 // Runtime Dependencies
 const { extname, resolve, sep } = require('node:path');
 // Script Runtime
@@ -15,11 +13,14 @@ const vm = require('node:vm');
 // Settings such as GEMINI_API_KEY are loaded from this .env file in the repo root (one level above backend/).
 // Update this one path if server.js moves again.
 const ENV_FILE = resolve(__dirname, '..', '.env');
-try {
-  process.loadEnvFile(ENV_FILE);
-} catch (error) {
-  if (error.code !== 'ENOENT') console.warn(`Could not load the .env file (${error.code || error.name}). Continuing without it.`);
+if (process.env.NODE_ENV !== 'test') {
+  try {
+    process.loadEnvFile(ENV_FILE);
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn(`Could not load the .env file (${error.code || error.name}). Continuing without it.`);
+  }
 }
+const { createDatabase, dataDirectory, closeDatabases: closeDatabaseClients, isRemote } = require('./database');
 const { createExpandedDemoData } = require('../data/expanded-demo-data');
 
 // Project Paths
@@ -27,27 +28,27 @@ const { createExpandedDemoData } = require('../data/expanded-demo-data');
 const projectRoot = resolve(__dirname, '..');
 // Web root: only files inside frontend/ can be served by URL.
 const frontendRoot = resolve(projectRoot, 'frontend');
-// Runtime Data Directory (SQLite databases, private documents, and uploaded images)
-const dataDirectory = resolve(process.env.ANIMO_DATA_DIR || resolve(projectRoot, 'data'));
 // Server Configuration
 const port = Number(process.env.PORT || 8000);
 const host = process.env.HOST || '127.0.0.1';
 // Session Timing
 const sessionLifetime = 7 * 24 * 60 * 60 * 1000;
 // Request Limits
-const maxRequestBytes = 20 * 1024 * 1024;
+const maxRequestBytes = process.env.VERCEL ? 4_400_000 : 20 * 1024 * 1024;
 // Image Limits
 const maxImageBytes = 1024 * 1024;
 // Session Cookie
 const sessionCookie = 'animo_session';
 const privateAdminPath = `/control/${randomBytes(24).toString('hex')}`;
-mkdirSync(dataDirectory, { recursive: true });
+const adminDashboardPath = process.env.VERCEL ? '/admin/index.html' : `${privateAdminPath}/`;
 
 // User Database
-const usersDb = new DatabaseSync(resolve(dataDirectory, 'users.sqlite'));
-usersDb.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
+const usersDb = createDatabase('users');
+const listingsDb = createDatabase('listings');
+const aiDb = createDatabase('ai');
+
+async function initializeSchema() {
+await usersDb.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
@@ -122,12 +123,28 @@ usersDb.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, listing_id)
   );
+  CREATE TABLE IF NOT EXISTS uploads (
+    id TEXT PRIMARY KEY,
+    folder TEXT NOT NULL CHECK (folder IN ('marketplace', 'farmers', 'recipes', 'meal_kits', 'profiles')),
+    content BLOB NOT NULL,
+    content_type TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS farmer_documents (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    challenge_id TEXT,
+    purpose TEXT NOT NULL,
+    name TEXT NOT NULL,
+    content BLOB NOT NULL,
+    content_type TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (user_id IS NOT NULL OR challenge_id IS NOT NULL)
+  );
 `);
 
 // Listing Database
-const listingsDb = new DatabaseSync(resolve(dataDirectory, 'listings.sqlite'));
-listingsDb.exec(`
-  PRAGMA journal_mode = WAL;
+await listingsDb.exec(`
   CREATE TABLE IF NOT EXISTS listings (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL CHECK (type IN ('products', 'farmers', 'recipes', 'recipePackages')),
@@ -148,24 +165,24 @@ listingsDb.exec(`
 `);
 
 // Schema Migration
-function ensureColumn(database, table, column, definition) {
-  const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+async function ensureColumn(database, table, column, definition) {
+  const columns = await database.prepare(`PRAGMA table_info(${table})`).all();
   if (!columns.some((entry) => entry.name === column)) {
-    database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    await database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 }
 
-ensureColumn(usersDb, 'profiles', 'profile_picture', 'TEXT');
-ensureColumn(usersDb, 'profiles', 'contact', 'TEXT');
-ensureColumn(usersDb, 'profiles', 'account_type', "TEXT NOT NULL DEFAULT 'customer'");
-usersDb.exec("CREATE UNIQUE INDEX IF NOT EXISTS profiles_contact_unique_idx ON profiles(contact) WHERE contact IS NOT NULL AND contact <> ''");
-ensureColumn(listingsDb, 'listings', 'image_path', 'TEXT');
-ensureColumn(listingsDb, 'listings', 'owner_id', 'INTEGER');
-ensureColumn(listingsDb, 'listings', 'review_status', "TEXT NOT NULL DEFAULT 'approved'");
-ensureColumn(usersDb, 'orders', 'payment_method', "TEXT NOT NULL DEFAULT 'cod'");
-ensureColumn(usersDb, 'orders', 'latitude', 'REAL');
-ensureColumn(usersDb, 'orders', 'longitude', 'REAL');
-usersDb.exec(`
+await ensureColumn(usersDb, 'profiles', 'profile_picture', 'TEXT');
+await ensureColumn(usersDb, 'profiles', 'contact', 'TEXT');
+await ensureColumn(usersDb, 'profiles', 'account_type', "TEXT NOT NULL DEFAULT 'customer'");
+await usersDb.exec("CREATE UNIQUE INDEX IF NOT EXISTS profiles_contact_unique_idx ON profiles(contact) WHERE contact IS NOT NULL AND contact <> ''");
+await ensureColumn(listingsDb, 'listings', 'image_path', 'TEXT');
+await ensureColumn(listingsDb, 'listings', 'owner_id', 'INTEGER');
+await ensureColumn(listingsDb, 'listings', 'review_status', "TEXT NOT NULL DEFAULT 'approved'");
+await ensureColumn(usersDb, 'orders', 'payment_method', "TEXT NOT NULL DEFAULT 'cod'");
+await ensureColumn(usersDb, 'orders', 'latitude', 'REAL');
+await ensureColumn(usersDb, 'orders', 'longitude', 'REAL');
+await usersDb.exec(`
   CREATE TABLE IF NOT EXISTS conversation_orders (
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -174,9 +191,7 @@ usersDb.exec(`
 `);
 
 // Assistant Database
-const aiDb = new DatabaseSync(resolve(dataDirectory, 'ai.sqlite'));
-aiDb.exec(`
-  PRAGMA journal_mode = WAL;
+await aiDb.exec(`
   CREATE TABLE IF NOT EXISTS knowledge_records (
     id INTEGER PRIMARY KEY,
     category TEXT NOT NULL,
@@ -186,6 +201,17 @@ aiDb.exec(`
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `);
+await aiDb.exec(`
+  CREATE TABLE IF NOT EXISTS map_location_cache (
+    query TEXT PRIMARY KEY,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    label TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'cache',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+}
 
 // Catalog Image Data
 const uniqueCatalogImages = JSON.parse(readFileSync(resolve(projectRoot, 'data', 'catalog-image-map.json'), 'utf8'));
@@ -235,34 +261,34 @@ function hashPassword(password, salt = randomBytes(16)) {
 }
 
 // Feature Logic Administrator
-function seedAdministrator() {
+async function seedAdministrator() {
   const username = process.env.ANIMO_ADMIN_USERNAME?.trim().toLowerCase();
   const password = process.env.ANIMO_ADMIN_PASSWORD;
   if (!username && !password) return;
   if (!username || !password || !/^[a-z0-9._-]{3,32}$/.test(username) || password.length < 12) {
     throw new Error('Set both ANIMO_ADMIN_USERNAME and ANIMO_ADMIN_PASSWORD (at least 12 characters).');
   }
-  const existing = usersDb.prepare('SELECT id, role FROM users WHERE username = ?').get(username);
+  const existing = await usersDb.prepare('SELECT id, role FROM users WHERE username = ?').get(username);
   if (existing) {
     if (existing.role !== 'admin') {
       throw new Error('The configured administrator username belongs to a customer account. Choose a different username.');
     }
-    usersDb.prepare(`
+    await usersDb.prepare(`
       UPDATE profiles SET profile_picture = COALESCE(profile_picture, ?) WHERE user_id = ?
     `).run('/shared/assets/profile_picture_admin.jpg', existing.id);
     return;
   }
   const credentials = hashPassword(password);
-  const result = usersDb.prepare(
+  const result = await usersDb.prepare(
     'INSERT INTO users (username, password_hash, password_salt, role) VALUES (?, ?, ?, ?)'
   ).run(username, credentials.hash, credentials.salt, 'admin');
-  usersDb.prepare('INSERT INTO profiles (user_id, display_name, profile_picture) VALUES (?, ?, ?)')
+  await usersDb.prepare('INSERT INTO profiles (user_id, display_name, profile_picture) VALUES (?, ?, ?)')
     .run(result.lastInsertRowid, username, '/shared/assets/profile_picture_admin.jpg');
 }
 
 // Built In Catalog Seeding
-function seedBuiltInListings() {
-  const seeded = listingsDb.prepare('SELECT value FROM app_settings WHERE key = ?').get('built_in_catalog_seeded');
+async function seedBuiltInListings() {
+  const seeded = await listingsDb.prepare('SELECT value FROM app_settings WHERE key = ?').get('built_in_catalog_seeded');
   if (seeded) return;
   const samplePath = resolve(frontendRoot, 'shared', 'js', 'sample-data.js');
   // Run the whole browser file with a minimal stub: the catalog is assigned synchronously,
@@ -278,42 +304,27 @@ function seedBuiltInListings() {
   };
   vm.runInNewContext(readFileSync(samplePath, 'utf8'), context, { filename: samplePath, timeout: 2000 });
   const data = context.window.aniMoData;
-  const insert = listingsDb.prepare(
-    'INSERT OR IGNORE INTO listings (id, type, name, data_json, image_data, image_path) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  listingsDb.exec('BEGIN');
-  try {
-    for (const [type, records] of Object.entries({
-      products: data.products,
-      farmers: data.farmers,
-      recipes: data.recipes,
-      recipePackages: data.recipePackages
-    })) {
-      for (const record of records) {
-        const { image, ...payload } = record;
-        insert.run(record.id, type, record.name, JSON.stringify(payload), image || null, builtInImagePath(type, record.id));
-      }
+  const statements = [];
+  for (const [type, records] of Object.entries({
+    products: data.products,
+    farmers: data.farmers,
+    recipes: data.recipes,
+    recipePackages: data.recipePackages
+  })) {
+    for (const record of records) {
+      const { image, ...payload } = record;
+      statements.push({
+        sql: 'INSERT OR IGNORE INTO listings (id, type, name, data_json, image_data, image_path) VALUES (?, ?, ?, ?, ?, ?)',
+        args: [record.id, type, record.name, JSON.stringify(payload), image || null, builtInImagePath(type, record.id)]
+      });
     }
-    listingsDb.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run('built_in_catalog_seeded', 'true');
-    listingsDb.exec('COMMIT');
-  } catch (error) {
-    listingsDb.exec('ROLLBACK');
-    throw error;
   }
+  statements.push({
+    sql: 'INSERT INTO app_settings (key, value) VALUES (?, ?)',
+    args: ['built_in_catalog_seeded', 'true']
+  });
+  await listingsDb.batch(statements);
 }
-
-seedAdministrator();
-seedBuiltInListings();
-for (const [type, records] of Object.entries(builtInImages)) {
-  const updateImage = listingsDb.prepare(`
-    UPDATE listings SET image_path = ?
-    WHERE type = ? AND id = ? AND image_path IS NULL AND (image_data IS NULL OR image_data = '')
-  `);
-  for (const [id, asset] of Object.entries(records)) {
-    updateImage.run(`/shared/assets/${asset}`, type, id);
-  }
-}
-seedFarmerCoordinates();
 
 // Feature Logic Response
 function jsonResponse(response, status, data, headers = {}) {
@@ -359,13 +370,13 @@ function clearSessionCookie(request) {
 }
 
 // Feature Logic User
-function currentUser(request) {
+async function currentUser(request) {
   const token = parseCookies(request.headers.cookie)[sessionCookie];
   if (!token || token.length > 200) return null;
   const now = Date.now();
-  usersDb.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
+  await usersDb.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
   const tokenHash = createHash('sha256').update(token).digest('hex');
-  return usersDb.prepare(`
+  return await usersDb.prepare(`
     SELECT users.id, users.username,
       CASE WHEN users.role = 'admin' THEN 'admin'
         WHEN profiles.account_type = 'farmer' AND farmer_applications.status = 'approved' THEN 'farmer'
@@ -380,17 +391,42 @@ function currentUser(request) {
 }
 
 // Element Creation Session
-function createSession(userId) {
+async function createSession(userId) {
   const token = randomBytes(32).toString('base64url');
   const tokenHash = createHash('sha256').update(token).digest('hex');
-  usersDb.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
+  await usersDb.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
     tokenHash, userId, Date.now() + sessionLifetime
   );
   return token;
 }
 
 // Request Body Parsing
+function parseJsonBody(body) {
+  if (!body) return {};
+  if (Buffer.byteLength(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)) > maxRequestBytes) {
+    throw Object.assign(new Error('Request body is too large.'), { status: 413 });
+  }
+  try {
+    const parsed = typeof body === 'string' || Buffer.isBuffer(body)
+      ? JSON.parse(body.toString())
+      : body;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Request body must be a JSON object.');
+    }
+    return parsed;
+  } catch {
+    throw Object.assign(new Error('Request body must be valid JSON.'), { status: 400 });
+  }
+}
+
 function readJson(request) {
+  if (request.body !== undefined) {
+    try {
+      return Promise.resolve(parseJsonBody(request.body));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
   return new Promise((resolveBody, rejectBody) => {
     let body = '';
     request.setEncoding('utf8');
@@ -402,15 +438,10 @@ function readJson(request) {
       }
     });
     request.on('end', () => {
-      if (!body) return resolveBody({});
       try {
-        const parsed = JSON.parse(body);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          throw new Error('Request body must be a JSON object.');
-        }
-        resolveBody(parsed);
-      } catch {
-        rejectBody(Object.assign(new Error('Request body must be valid JSON.'), { status: 400 }));
+        resolveBody(parseJsonBody(body));
+      } catch (error) {
+        rejectBody(error);
       }
     });
     request.on('error', rejectBody);
@@ -423,7 +454,7 @@ function requireSameOrigin(request) {
   if (!origin) return true;
   try {
     const parsed = new URL(origin);
-    const forwardedProtocol = process.env.TRUST_PROXY === 'true'
+    const forwardedProtocol = process.env.TRUST_PROXY === 'true' || process.env.VERCEL
       ? request.headers['x-forwarded-proto']?.split(',')[0].trim()
       : null;
     const requestProtocol = request.socket.encrypted || forwardedProtocol === 'https' ? 'https:' : 'http:';
@@ -465,6 +496,7 @@ function readListing(row) {
 // Types Data
 const types = new Set(['products', 'farmers', 'recipes', 'recipePackages']);
 const uploadedImagePattern = /^\/shared\/assets\/(marketplace|farmers|recipes|meal_kits|profiles)\/(upload-[A-Za-z0-9_-]+\.(?:webp|png|jpg))$/;
+const remoteImagePattern = /^\/api\/uploads\/([a-f0-9]{32})$/;
 
 function imageFilePath(imagePath) {
   const uploadedImageMatch = uploadedImagePattern.exec(imagePath);
@@ -496,10 +528,18 @@ const mimeTypes = {
 };
 
 // Image Validation
-function validImage(image, folder) {
+async function validImage(image, folder) {
   if (image === undefined || image === null || image === '') return null;
   if (typeof image !== 'string') {
     throw Object.assign(new Error('Image must be JPG, PNG, or WebP.'), { status: 400 });
+  }
+  const remoteMatch = remoteImagePattern.exec(image);
+  if (remoteMatch) {
+    const upload = await usersDb.prepare('SELECT folder FROM uploads WHERE id = ?').get(remoteMatch[1]);
+    if (!upload || upload.folder !== folder) {
+      throw Object.assign(new Error('Choose a valid image from this listing folder.'), { status: 400 });
+    }
+    return image;
   }
   if (image.startsWith('/shared/assets/')) {
     const match = new RegExp(`^/shared/assets/${folder}/[A-Za-z0-9._-]+\\.(?:webp|png|jpe?g)$`).exec(image);
@@ -516,20 +556,24 @@ function validImage(image, folder) {
 }
 
 // Image Validation
-function storeImage(folder, identifier, image) {
-  if (!image || image.startsWith('/shared/assets/')) return image;
+async function storeImage(folder, identifier, image) {
+  if (!image || image.startsWith('/shared/assets/') || remoteImagePattern.test(image)) return image;
   const match = /^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/]+=*)$/.exec(image);
   if (!match) throw Object.assign(new Error('Image must be JPG, PNG, or WebP.'), { status: 400 });
-  const extension = match[1] === 'jpeg' ? 'jpg' : match[1];
-  const filename = `upload-${String(identifier).replace(/[^a-zA-Z0-9_-]/g, '-')}-${randomBytes(8).toString('hex')}.${extension}`;
-  const directory = resolve(dataDirectory, 'uploads', folder);
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(resolve(directory, filename), Buffer.from(match[2], 'base64'), { flag: 'wx' });
-  return `/shared/assets/${folder}/${filename}`;
+  const id = randomBytes(16).toString('hex');
+  const contentType = match[1] === 'jpeg' ? 'image/jpeg' : `image/${match[1]}`;
+  await usersDb.prepare('INSERT INTO uploads (id, folder, content, content_type) VALUES (?, ?, ?, ?)')
+    .run(id, folder, Buffer.from(match[2], 'base64'), contentType);
+  return `/api/uploads/${id}`;
 }
 
 // Element Removal Uploaded Image
-function removeUploadedImage(imagePath) {
+async function removeUploadedImage(imagePath) {
+  const remoteMatch = remoteImagePattern.exec(imagePath || '');
+  if (remoteMatch) {
+    await usersDb.prepare('DELETE FROM uploads WHERE id = ?').run(remoteMatch[1]);
+    return;
+  }
   const match = uploadedImagePattern.exec(imagePath || '');
   if (!match) return;
   const file = imageFilePath(imagePath);
@@ -542,7 +586,7 @@ function removeUploadedImage(imagePath) {
 }
 
 // Input Validation Listing
-function validateListing(type, entry) {
+async function validateListing(type, entry) {
   if (!types.has(type) || !entry || typeof entry !== 'object' || Array.isArray(entry)) {
     throw Object.assign(new Error('Choose a valid listing type and entry.'), { status: 400 });
   }
@@ -578,7 +622,7 @@ function validateListing(type, entry) {
   }
   if (type === 'recipes' || type === 'recipePackages') {
     for (const productId of entry.productIds) {
-      const product = listingsDb.prepare('SELECT type FROM listings WHERE id = ?').get(productId);
+      const product = await listingsDb.prepare('SELECT type FROM listings WHERE id = ?').get(productId);
       if (!product || product.type !== 'products') {
         throw Object.assign(new Error(`Linked product "${productId}" does not exist.`), { status: 400 });
       }
@@ -590,7 +634,7 @@ function validateListing(type, entry) {
     recipes: 'recipes',
     recipePackages: 'meal_kits'
   }[type];
-  const image = validImage(entry.image, imageFolder);
+  const image = await validImage(entry.image, imageFolder);
   const payload = { ...entry };
   delete payload.id;
   if (type !== 'farmers') delete payload.type;
@@ -599,17 +643,17 @@ function validateListing(type, entry) {
 }
 
 // Feature Logic Catalog
-function listCatalog(includePending = false) {
+async function listCatalog(includePending = false) {
   const catalog = { products: [], farmers: [], recipes: [], recipePackages: [] };
-  const rows = listingsDb.prepare(
+  const rows = await listingsDb.prepare(
     `SELECT * FROM listings ${includePending ? '' : 'WHERE review_status = ?'} ORDER BY created_at DESC, rowid DESC`
   ).all(...(includePending ? [] : ['approved']));
   for (const row of rows) catalog[row.type].push(readListing(row));
   catalog.ingredients = [...new Set(catalog.recipes.flatMap((recipe) => recipe.ingredients || []))];
   // Ratings shown in AniMo come only from saved buyer reviews; preset seed ratings are ignored.
-  const reviewStats = new Map(usersDb.prepare(
+  const reviewStats = new Map((await usersDb.prepare(
     'SELECT listing_id, AVG(rating) AS average, COUNT(*) AS count FROM reviews GROUP BY listing_id'
-  ).all().map((row) => [row.listing_id, row]));
+  ).all()).map((row) => [row.listing_id, row]));
   for (const collection of [catalog.products, catalog.farmers, catalog.recipes, catalog.recipePackages]) {
     for (const listing of collection) {
       const stats = reviewStats.get(listing.id);
@@ -621,15 +665,15 @@ function listCatalog(includePending = false) {
 }
 
 // Delivered Order Review Eligibility
-function orderContainsReviewTarget(orderItems, listingId) {
-  const target = listingsDb.prepare('SELECT type, data_json FROM listings WHERE id = ?').get(listingId);
+async function orderContainsReviewTarget(orderItems, listingId) {
+  const target = await listingsDb.prepare('SELECT type, data_json FROM listings WHERE id = ?').get(listingId);
   const orderedProducts = new Set();
   for (const item of orderItems) {
     if (item.id === listingId) return true;
     if (item.id.startsWith('package:')) {
       const packageId = item.id.slice('package:'.length);
       if (packageId === listingId) return true;
-      const packageRow = listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
+      const packageRow = await listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
         .get(packageId, 'recipePackages');
       if (packageRow) (JSON.parse(packageRow.data_json).productIds || []).forEach((id) => orderedProducts.add(id));
     } else orderedProducts.add(item.id);
@@ -638,11 +682,12 @@ function orderContainsReviewTarget(orderItems, listingId) {
     return (JSON.parse(target.data_json).productIds || []).some((id) => orderedProducts.has(id));
   }
   if (target?.type === 'farmers') {
-    return orderItems.some((item) => {
-      const row = listingsDb.prepare('SELECT owner_id, data_json FROM listings WHERE id = ?').get(item.id.replace(/^package:/, ''));
-      return row && (row.owner_id === Number(listingId.replace(/^farmer-user-/, ''))
-        || JSON.parse(row.data_json).farm === listingsDb.prepare('SELECT name FROM listings WHERE id = ?').get(listingId)?.name);
-    });
+    const farmer = await listingsDb.prepare('SELECT name FROM listings WHERE id = ?').get(listingId);
+    for (const item of orderItems) {
+      const row = await listingsDb.prepare('SELECT owner_id, data_json FROM listings WHERE id = ?').get(item.id.replace(/^package:/, ''));
+      if (row && (row.owner_id === Number(listingId.replace(/^farmer-user-/, ''))
+        || JSON.parse(row.data_json).farm === farmer?.name)) return true;
+    }
   }
   return false;
 }
@@ -686,23 +731,24 @@ function validateFarmerDocument(key, document) {
   };
 }
 
-function storeFarmerDocument(userId, key, validated) {
-  const directory = resolve(dataDirectory, 'farmer-documents');
-  mkdirSync(directory, { recursive: true });
-  const filename = `${userId}-${key}-${randomBytes(12).toString('hex')}${validated.extension}`;
-  writeFileSync(resolve(directory, filename), validated.bytes, { flag: 'wx' });
-  return { name: validated.name, filename, contentType: validated.contentType };
+async function storeFarmerDocument(userId, challengeId, purpose, validated) {
+  const id = randomBytes(16).toString('hex');
+  await usersDb.prepare(`
+    INSERT INTO farmer_documents (id, user_id, challenge_id, purpose, name, content, content_type)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, userId, challengeId, purpose, validated.name, validated.bytes, validated.contentType);
+  return { name: validated.name, filename: id, contentType: validated.contentType };
 }
 
 // Order Count Aggregation
-function listingOrderCounts() {
+async function listingOrderCounts() {
   const counts = new Map();
-  const rows = usersDb.prepare('SELECT items_json FROM orders').all();
+  const rows = await usersDb.prepare('SELECT items_json FROM orders').all();
   for (const row of rows) {
     const usedInOrder = new Set();
     for (const item of JSON.parse(row.items_json)) {
       if (item.id.startsWith('package:')) {
-        const packageRow = listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
+        const packageRow = await listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
           .get(item.id.slice('package:'.length), 'recipePackages');
         const ids = packageRow ? JSON.parse(packageRow.data_json).productIds || [] : [];
         ids.forEach((productId) => usedInOrder.add(productId));
@@ -715,75 +761,63 @@ function listingOrderCounts() {
   return counts;
 }
 
-function seedExpandedDemoCatalog() {
+async function seedExpandedDemoCatalog() {
   const data = createExpandedDemoData();
-  const marker = listingsDb.prepare('SELECT value FROM app_settings WHERE key = ?').get('expanded_demo_catalog_seeded');
+  const marker = await listingsDb.prepare('SELECT value FROM app_settings WHERE key = ?').get('expanded_demo_catalog_seeded');
   if (!marker) {
-    const insertListing = listingsDb.prepare(`
-      INSERT OR IGNORE INTO listings (id, type, name, data_json, owner_id, review_status, image_path)
-      VALUES (?, ?, ?, ?, ?, 'approved', ?)
-    `);
-    // Attach the mapped catalog image now; the startup image backfill runs before this seeding.
-    const insert = {
-      run: (id, type, name, dataJson, ownerId) => insertListing.run(id, type, name, dataJson, ownerId, builtInImagePath(type, id))
-    };
-    listingsDb.exec('BEGIN');
-    try {
-      for (const farmer of data.farmers) {
-        const { id, name, ...payload } = farmer;
-        insert.run(id, 'farmers', name, JSON.stringify(payload), null);
+    const statements = [];
+    for (const [type, records] of Object.entries({
+      farmers: data.farmers,
+      products: data.products,
+      recipes: data.recipes,
+      recipePackages: data.recipePackages
+    })) {
+      for (const record of records) {
+        const { id, name, ...payload } = record;
+        statements.push({
+          sql: `INSERT OR IGNORE INTO listings (id, type, name, data_json, owner_id, review_status, image_path)
+            VALUES (?, ?, ?, ?, ?, 'approved', ?)`,
+          args: [id, type, name, JSON.stringify(payload), null, builtInImagePath(type, id)]
+        });
       }
-      for (let index = 0; index < data.products.length; index += 1) {
-        const product = data.products[index];
-        const { id, name, ...payload } = product;
-        insert.run(id, 'products', name, JSON.stringify(payload), null);
-      }
-      for (const recipe of data.recipes) {
-        const { id, name, ...payload } = recipe;
-        insert.run(id, 'recipes', name, JSON.stringify(payload), null);
-      }
-      for (const kit of data.recipePackages) {
-        const { id, name, ...payload } = kit;
-        insert.run(id, 'recipePackages', name, JSON.stringify(payload), null);
-      }
-      listingsDb.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run('expanded_demo_catalog_seeded', 'true');
-      listingsDb.exec('COMMIT');
-    } catch (error) {
-      listingsDb.exec('ROLLBACK');
-      throw error;
     }
-
-    const count = data.products.length + data.farmers.length + data.recipes.length + data.recipePackages.length;
+    statements.push({
+      sql: 'INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
+      args: ['expanded_demo_catalog_seeded', 'true']
+    });
+    await listingsDb.batch(statements);
   }
 
-  const knowledgeInsert = aiDb.prepare(`
+  const knowledgeInsert = `
     INSERT INTO knowledge_records (category, title, content, enabled)
     SELECT ?, ?, ?, 1
     WHERE NOT EXISTS (SELECT 1 FROM knowledge_records WHERE lower(title) = lower(?))
-  `);
+  `;
   for (const [category, title, content] of data.assistantFaq) {
-    knowledgeInsert.run(category, title, content, title);
+    await aiDb.prepare(knowledgeInsert).run(category, title, content, title);
   }
   // Databases seeded before the switch to Gemini still hold the old answer to this entry. Replace it only
   // when it is the unchanged original text (identified by its SHA-256 hash), so admin edits are kept.
   const offlineHelp = data.assistantFaq.find(([, title]) => title === 'Why is the AI model offline?');
   const legacyOfflineHelpHash = 'b4bed1cd8baedfc4536ffedff281e1bab164d4a91171f9492414423a43c4991a';
   if (offlineHelp) {
-    const updateHelp = aiDb.prepare('UPDATE knowledge_records SET content = ? WHERE id = ?');
-    for (const record of aiDb.prepare('SELECT id, content FROM knowledge_records WHERE lower(title) = lower(?)').all(offlineHelp[1])) {
-      if (createHash('sha256').update(record.content).digest('hex') === legacyOfflineHelpHash) updateHelp.run(offlineHelp[2], record.id);
+    const records = await aiDb.prepare('SELECT id, content FROM knowledge_records WHERE lower(title) = lower(?)').all(offlineHelp[1]);
+    for (const record of records) {
+      if (createHash('sha256').update(record.content).digest('hex') === legacyOfflineHelpHash) {
+        await aiDb.prepare('UPDATE knowledge_records SET content = ? WHERE id = ?').run(offlineHelp[2], record.id);
+      }
     }
   }
 
-  seedJevAustinDemoChat();
+  await seedJevAustinDemoChat();
 }
 
-function seedJevAustinDemoChat() {
-  const buyer = usersDb.prepare(`
+async function seedJevAustinDemoChat() {
+  const buyer = await usersDb.prepare(`
     SELECT users.id FROM users JOIN profiles ON profiles.user_id = users.id
     WHERE lower(users.username) = ?
   `).get('jev');
-  const farmer = usersDb.prepare(`
+  const farmer = await usersDb.prepare(`
     SELECT users.id FROM users
     JOIN profiles ON profiles.user_id = users.id
     LEFT JOIN farmer_applications ON farmer_applications.user_id = users.id
@@ -791,21 +825,21 @@ function seedJevAustinDemoChat() {
   `).get('austin');
   if (!buyer || !farmer) return;
 
-  const deliveredOrders = usersDb.prepare(`
+  const deliveredOrders = (await usersDb.prepare(`
     SELECT orders.id, orders.items_json FROM orders
     WHERE orders.user_id = ? AND orders.status = 'completed'
     ORDER BY orders.created_at DESC
-  `).all(buyer.id).filter((order) => JSON.parse(order.items_json).some((item) => item.id === 'cassava')).slice(0, 5);
+  `).all(buyer.id)).filter((order) => JSON.parse(order.items_json).some((item) => item.id === 'cassava')).slice(0, 5);
   if (!deliveredOrders.length) return;
 
-  usersDb.prepare('INSERT OR IGNORE INTO conversations (customer_id, farmer_id) VALUES (?, ?)').run(buyer.id, farmer.id);
-  const conversation = usersDb.prepare('SELECT id FROM conversations WHERE customer_id = ? AND farmer_id = ?').get(buyer.id, farmer.id);
+  await usersDb.prepare('INSERT OR IGNORE INTO conversations (customer_id, farmer_id) VALUES (?, ?)').run(buyer.id, farmer.id);
+  const conversation = await usersDb.prepare('SELECT id FROM conversations WHERE customer_id = ? AND farmer_id = ?').get(buyer.id, farmer.id);
   if (!conversation) return;
 
-  const addOrder = usersDb.prepare('INSERT OR IGNORE INTO conversation_orders (conversation_id, order_id) VALUES (?, ?)');
-  deliveredOrders.forEach((order) => addOrder.run(conversation.id, order.id));
+  const addOrder = await usersDb.prepare('INSERT OR IGNORE INTO conversation_orders (conversation_id, order_id) VALUES (?, ?)');
+  for (const order of deliveredOrders) await addOrder.run(conversation.id, order.id);
 
-  const existing = usersDb.prepare('SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?').get(conversation.id);
+  const existing = await usersDb.prepare('SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?').get(conversation.id);
   if (existing.count) return;
   const messageRows = [
     [buyer.id, `Hi Austin, my delivered order ${deliveredOrders[0].id} arrived. The cassava chips were packed well.`],
@@ -814,16 +848,14 @@ function seedJevAustinDemoChat() {
     [farmer.id, 'Thank you for supporting our local harvest. Please message me if you have any questions about storage or serving.'],
     [buyer.id, `I have ${deliveredOrders.length} delivered cassava order${deliveredOrders.length === 1 ? '' : 's'} linked here. Thanks again!`]
   ];
-  const addMessage = usersDb.prepare('INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)');
-  for (const [senderId, body] of messageRows) addMessage.run(conversation.id, senderId, body);
+  const addMessage = await usersDb.prepare('INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)');
+  for (const [senderId, body] of messageRows) await addMessage.run(conversation.id, senderId, body);
 }
 
-seedExpandedDemoCatalog();
-
 // Feature Logic Assistant Knowledge
-function listAssistantKnowledge(includeDisabled = false) {
+async function listAssistantKnowledge(includeDisabled = false) {
   const where = includeDisabled ? '' : 'WHERE enabled = 1';
-  return aiDb.prepare(`
+  return await aiDb.prepare(`
     SELECT id, category, title, content, enabled, updated_at
     FROM knowledge_records ${where}
     ORDER BY category COLLATE NOCASE, title COLLATE NOCASE, id
@@ -876,17 +908,6 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 12000) {
   }
 }
 
-aiDb.exec(`
-  CREATE TABLE IF NOT EXISTS map_location_cache (
-    query TEXT PRIMARY KEY,
-    latitude REAL NOT NULL,
-    longitude REAL NOT NULL,
-    label TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT 'cache',
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-`);
-
 const knownPhLocations = {
   'lucena, quezon': { lat: 13.9414, lng: 121.6234, label: 'Lucena, Quezon, Philippines' },
   'bacolod, negros occidental': { lat: 10.6765, lng: 122.9509, label: 'Bacolod, Negros Occidental, Philippines' },
@@ -898,22 +919,22 @@ const knownPhLocations = {
   'naga, camarines sur': { lat: 13.6218, lng: 123.1948, label: 'Naga, Camarines Sur, Philippines' }
 };
 
-function getCachedPhLocation(query) {
+async function getCachedPhLocation(query) {
   const key = cleanText(query, 120).toLowerCase();
   if (!key) return null;
   const known = knownPhLocations[key];
   if (known && isWithinPhilippines(known.lat, known.lng)) return { ...known, query: key, source: 'known' };
-  const row = aiDb.prepare('SELECT query, latitude, longitude, label, source FROM map_location_cache WHERE query = ?').get(key);
+  const row = await aiDb.prepare('SELECT query, latitude, longitude, label, source FROM map_location_cache WHERE query = ?').get(key);
   if (row && isWithinPhilippines(row.latitude, row.longitude)) {
     return { query: row.query, lat: row.latitude, lng: row.longitude, label: row.label, source: row.source };
   }
   return null;
 }
 
-function cachePhLocation(query, lat, lng, label, source = 'nominatim') {
+async function cachePhLocation(query, lat, lng, label, source = 'nominatim') {
   const key = cleanText(query, 120).toLowerCase();
   if (!key || !isWithinPhilippines(lat, lng)) return null;
-  aiDb.prepare(`
+  await aiDb.prepare(`
     INSERT INTO map_location_cache (query, latitude, longitude, label, source, updated_at)
     VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(query) DO UPDATE SET latitude = excluded.latitude, longitude = excluded.longitude, label = excluded.label, source = excluded.source, updated_at = CURRENT_TIMESTAMP
@@ -924,7 +945,7 @@ function cachePhLocation(query, lat, lng, label, source = 'nominatim') {
 async function geocodePhilippines(query) {
   const key = cleanText(query, 120);
   if (!key) return null;
-  const cached = getCachedPhLocation(key);
+  const cached = await getCachedPhLocation(key);
   if (cached) return cached;
   const url = new URL('https://nominatim.openstreetmap.org/search');
   url.searchParams.set('format', 'jsonv2');
@@ -942,7 +963,7 @@ async function geocodePhilippines(query) {
   return cachePhLocation(key, lat, lng, hit.display_name || key, 'nominatim');
 }
 
-function resolveSellerCoordinates(record) {
+async function resolveSellerCoordinates(record) {
   const lat = Number(record?.latitude ?? record?.lat);
   const lng = Number(record?.longitude ?? record?.lng);
   if (isWithinPhilippines(lat, lng)) return { lat, lng, label: cleanText(record.location, 140), source: 'record' };
@@ -950,10 +971,10 @@ function resolveSellerCoordinates(record) {
 }
 
 async function mapSellersPayload() {
-  const sellers = listCatalog().farmers;
+  const sellers = (await listCatalog()).farmers;
   const payload = [];
   for (const farmer of sellers) {
-    let coords = resolveSellerCoordinates(farmer);
+    let coords = await resolveSellerCoordinates(farmer);
     if (!coords && farmer.location) {
       try { coords = await geocodePhilippines(farmer.location); } catch {}
     }
@@ -971,19 +992,17 @@ async function mapSellersPayload() {
   return payload;
 }
 
-function seedFarmerCoordinates() {
-  const rows = listingsDb.prepare("SELECT id, data_json FROM listings WHERE type = 'farmers'").all();
-  const update = listingsDb.prepare('UPDATE listings SET data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+async function seedFarmerCoordinates() {
+  const rows = await listingsDb.prepare("SELECT id, data_json FROM listings WHERE type = 'farmers'").all();
   for (const row of rows) {
-    try {
-      const data = JSON.parse(row.data_json);
-      if (isWithinPhilippines(Number(data.latitude), Number(data.longitude))) continue;
-      const coords = getCachedPhLocation(data.location || '');
-      if (!coords) continue;
-      data.latitude = coords.lat;
-      data.longitude = coords.lng;
-      update.run(JSON.stringify(data), row.id);
-    } catch {}
+    const data = JSON.parse(row.data_json);
+    if (isWithinPhilippines(Number(data.latitude), Number(data.longitude))) continue;
+    const coords = await getCachedPhLocation(data.location || '');
+    if (!coords) continue;
+    data.latitude = coords.lat;
+    data.longitude = coords.lng;
+    await listingsDb.prepare('UPDATE listings SET data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(JSON.stringify(data), row.id);
   }
 }
 
@@ -1030,7 +1049,7 @@ function limitAssistantLinks(reply, knownText) {
   return reply.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => (allowed.has(href) ? link : text));
 }
 
-function retrieveRagContext(question) {
+async function retrieveRagContext(question) {
   const terms = tokenizeSearch(question);
   const normalized = cleanText(question, 400).toLowerCase();
   const scored = [];
@@ -1038,14 +1057,14 @@ function retrieveRagContext(question) {
   // Links use exactly this format, so limitAssistantLinks can tell real AniMo links from invented ones.
   const link = (name, path, id) => `[${cleanText(name, 120).replace(/[[\]]/g, '')}](/pages/${path}?id=${encodeURIComponent(id)})`;
 
-  for (const record of listAssistantKnowledge()) {
+  for (const record of await listAssistantKnowledge()) {
     const haystack = `${record.category} ${record.title} ${record.content}`.toLowerCase();
     const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 2 : 0), 0)
       + (normalized.includes(record.title.toLowerCase()) ? 3 : 0);
     add(score, `[Knowledge/${record.category}] ${record.title}: ${record.content}`);
   }
 
-  const catalog = listCatalog();
+  const catalog = await listCatalog();
   for (const product of catalog.products) {
     const haystack = `${product.name} ${product.category} ${product.location} ${product.farm} ${(product.tags || []).join(' ')} ${product.description || ''}`.toLowerCase();
     const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 2 : 0), 0);
@@ -1077,9 +1096,9 @@ function retrieveRagContext(question) {
     .join('\n');
 }
 
-function buildLocalAssistantReply(question) {
+async function buildLocalAssistantReply(question) {
   const normalized = cleanText(question, 800).toLowerCase();
-  const catalog = listCatalog();
+  const catalog = await listCatalog();
   const terms = tokenizeSearch(normalized);
 
   if (/\b(recipe|cook|meal|dish|make)\b/.test(normalized)) {
@@ -1127,7 +1146,7 @@ function buildLocalAssistantReply(question) {
       : 'There are no farmer profiles available in AniMo listings right now.';
   }
 
-  const context = retrieveRagContext(question).split('\n').filter(Boolean).slice(0, 3);
+  const context = (await retrieveRagContext(question)).split('\n').filter(Boolean).slice(0, 3);
   if (context.length) return `I found this in AniMo’s records:\n${context.map((line) => `- ${line}`).join('\n')}`;
   return 'I can help with AniMo products, farmers, recipes, meal kits, orders, and the Philippines map. Ask about a specific product or how to use a feature.';
 }
@@ -1221,17 +1240,18 @@ async function callGeminiAssistant(systemPrompt, history, message) {
 }
 
 // Delivery Completion
-function setOrderStatus(orderId, status) {
-  const order = usersDb.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+async function setOrderStatus(orderId, status) {
+  const order = await usersDb.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!order) return { error: 'Order not found.', status: 404 };
   if (order.status === 'completed' && status !== 'completed') {
     return { error: 'A delivered order cannot be reopened in this demo.', status: 409 };
   }
+  const stockUpdates = [];
   if (status === 'completed' && order.status !== 'completed') {
     const quantities = new Map();
     for (const item of JSON.parse(order.items_json)) {
       if (item.id.startsWith('package:')) {
-        const packageRow = listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
+        const packageRow = await listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
           .get(item.id.slice('package:'.length), 'recipePackages');
         const productIds = packageRow ? JSON.parse(packageRow.data_json).productIds || [] : [];
         for (const productId of productIds) quantities.set(productId, (quantities.get(productId) || 0) + item.quantity);
@@ -1239,35 +1259,38 @@ function setOrderStatus(orderId, status) {
         quantities.set(item.id, (quantities.get(item.id) || 0) + item.quantity);
       }
     }
-    listingsDb.exec('BEGIN');
-    try {
-      for (const [productId, quantity] of quantities) {
-        const row = listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?').get(productId, 'products');
-        if (!row) continue;
-        const data = JSON.parse(row.data_json);
-        const available = Number(data.stock) || 0;
-        if (available < quantity) throw Object.assign(new Error(`${data.name} no longer has enough stock to complete this delivery.`), { status: 409 });
-        data.stock = available - quantity;
-        listingsDb.prepare('UPDATE listings SET data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-          .run(JSON.stringify(data), productId);
-      }
-      listingsDb.exec('COMMIT');
-    } catch (error) {
-      listingsDb.exec('ROLLBACK');
-      throw error;
+    for (const [productId, quantity] of quantities) {
+      const row = await listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?').get(productId, 'products');
+      if (!row) continue;
+      const data = JSON.parse(row.data_json);
+      const available = Number(data.stock) || 0;
+      if (available < quantity) throw Object.assign(new Error(`${data.name} no longer has enough stock to complete this delivery.`), { status: 409 });
+      data.stock = available - quantity;
+      stockUpdates.push({
+        sql: 'UPDATE listings SET data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        args: [JSON.stringify(data), productId]
+      });
     }
   }
-  usersDb.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, orderId);
+  if (isRemote) {
+    await listingsDb.batch([
+      ...stockUpdates,
+      { sql: 'UPDATE orders SET status = ? WHERE id = ?', args: [status, orderId] }
+    ]);
+  } else {
+    if (stockUpdates.length) await listingsDb.batch(stockUpdates);
+    await usersDb.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, orderId);
+  }
   return { ok: true };
 }
 
 // Farmer Order Ownership Check
-function orderTouchesOwnedListings(items, ownedIds) {
+async function orderTouchesOwnedListings(items, ownedIds) {
   for (const item of items) {
     const listingId = item.id.replace(/^package:/, '');
     if (ownedIds.has(listingId)) return true;
     if (item.id.startsWith('package:')) {
-      const row = listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
+      const row = await listingsDb.prepare('SELECT data_json FROM listings WHERE id = ? AND type = ?')
         .get(listingId, 'recipePackages');
       if (row && (JSON.parse(row.data_json).productIds || []).some((id) => ownedIds.has(id))) return true;
     }
@@ -1290,7 +1313,7 @@ function validateAssistantKnowledge(body) {
 }
 
 // Element Creation Order
-function createOrder(userId, body) {
+async function createOrder(userId, body) {
   if (!Array.isArray(body.items) || !body.items.length || body.items.length > 100) {
     throw Object.assign(new Error('Your cart is empty or contains too many items.'), { status: 400 });
   }
@@ -1312,7 +1335,7 @@ function createOrder(userId, body) {
     if (!item || typeof item.id !== 'string' || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99) {
       throw Object.assign(new Error('Cart contains an invalid item or quantity.'), { status: 400 });
     }
-    const row = listingsDb.prepare('SELECT * FROM listings WHERE id = ? AND review_status = ?')
+    const row = await listingsDb.prepare('SELECT * FROM listings WHERE id = ? AND review_status = ?')
       .get(item.id.replace(/^package:/, ''), 'approved');
     if (!row) throw Object.assign(new Error('A cart item is no longer available.'), { status: 400 });
     const listing = readListing(row);
@@ -1328,7 +1351,7 @@ function createOrder(userId, body) {
         throw Object.assign(new Error(`${listing.name} has no available products and cannot be ordered.`), { status: 400 });
       }
       for (const productId of listing.productIds) {
-        const productRow = listingsDb.prepare('SELECT * FROM listings WHERE id = ? AND type = ? AND review_status = ?')
+        const productRow = await listingsDb.prepare('SELECT * FROM listings WHERE id = ? AND type = ? AND review_status = ?')
           .get(productId, 'products', 'approved');
         const product = productRow && readListing(productRow);
         if (!product || product.stock < item.quantity
@@ -1367,7 +1390,7 @@ function createOrder(userId, body) {
   const status = body.fulfillment === 'delivery' ? 'to_receive' : 'to_pickup';
   const latitude = Number.isFinite(body.latitude) && Math.abs(body.latitude) <= 90 ? body.latitude : null;
   const longitude = Number.isFinite(body.longitude) && Math.abs(body.longitude) <= 180 ? body.longitude : null;
-  usersDb.prepare(
+  await usersDb.prepare(
     'INSERT INTO orders (id, user_id, status, fulfillment, contact_name, address, total, items_json, payment_method, latitude, longitude) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   ).run(orderId, userId, status, body.fulfillment, body.contactName.trim(),
     body.fulfillment === 'delivery' ? body.address.trim() : '', total, JSON.stringify(orderItems),
@@ -1383,8 +1406,8 @@ async function handleApi(request, response, url) {
     return jsonResponse(response, 200, { ok: true, databases: ['users', 'listings', 'ai'] });
   }
   if (method === 'GET' && pathname === '/api/catalog') {
-    const catalog = listCatalog();
-    const counts = listingOrderCounts();
+    const catalog = await listCatalog();
+    const counts = await listingOrderCounts();
     catalog.products = catalog.products.map((product) => ({ ...product, orderCount: counts.get(product.id) || 0 }));
     return jsonResponse(response, 200, catalog);
   }
@@ -1398,13 +1421,17 @@ async function handleApi(request, response, url) {
     if (!contact) {
       return jsonResponse(response, 400, { error: 'Enter a valid email address or Philippine mobile number (09XXXXXXXXX or +639XXXXXXXXX).' });
     }
-    if (usersDb.prepare('SELECT 1 FROM profiles WHERE contact = ?').get(contact)) {
+    if (await usersDb.prepare('SELECT 1 FROM profiles WHERE contact = ?').get(contact)) {
       return jsonResponse(response, 409, { error: 'That email address or phone number is already in use.' });
     }
     const challengeId = randomBytes(18).toString('hex');
     const code = String(randomBytes(4).readUInt32BE(0) % 1000000).padStart(6, '0');
-    usersDb.prepare('DELETE FROM otp_challenges WHERE contact = ? OR expires_at < ?').run(contact, Date.now());
-    usersDb.prepare('INSERT INTO otp_challenges (id, contact, code_hash, expires_at) VALUES (?, ?, ?, ?)')
+    await usersDb.prepare(`
+      DELETE FROM farmer_documents
+      WHERE challenge_id IN (SELECT id FROM otp_challenges WHERE contact = ? OR expires_at < ?)
+    `).run(contact, Date.now());
+    await usersDb.prepare('DELETE FROM otp_challenges WHERE contact = ? OR expires_at < ?').run(contact, Date.now());
+    await usersDb.prepare('INSERT INTO otp_challenges (id, contact, code_hash, expires_at) VALUES (?, ?, ?, ?)')
       .run(challengeId, contact, createHash('sha256').update(`${challengeId}:${code}`).digest('hex'), Date.now() + 10 * 60 * 1000);
     return jsonResponse(response, 200, {
       challengeId,
@@ -1414,9 +1441,22 @@ async function handleApi(request, response, url) {
       notice: 'Local demo only: no email or SMS was sent.'
     });
   }
+  if (method === 'POST' && pathname === '/api/auth/otp/documents') {
+    const body = await readJson(request);
+    const challenge = await usersDb.prepare('SELECT * FROM otp_challenges WHERE id = ?').get(body.challengeId);
+    if (!challenge || !challenge.verified || challenge.expires_at <= Date.now()) {
+      return jsonResponse(response, 400, { error: 'Verify your contact before uploading farmer documents.' });
+    }
+    if (!['governmentId', 'proofOfAddress', 'bankProof', 'daAccreditation'].includes(body.purpose)) {
+      return jsonResponse(response, 400, { error: 'Choose a valid farmer document type.' });
+    }
+    const validated = validateFarmerDocument(body.purpose, body.document);
+    const stored = await storeFarmerDocument(null, challenge.id, body.purpose, validated);
+    return jsonResponse(response, 201, { documentId: stored.filename });
+  }
   if (method === 'POST' && pathname === '/api/auth/otp/verify') {
     const body = await readJson(request);
-    const challenge = usersDb.prepare('SELECT * FROM otp_challenges WHERE id = ?').get(body.challengeId);
+    const challenge = await usersDb.prepare('SELECT * FROM otp_challenges WHERE id = ?').get(body.challengeId);
     if (!challenge || challenge.expires_at <= Date.now() || challenge.attempts >= 5) {
       return jsonResponse(response, 400, { error: 'This code has expired or reached its attempt limit. Request a new code.' });
     }
@@ -1424,10 +1464,10 @@ async function handleApi(request, response, url) {
     const expectedHash = createHash('sha256').update(`${challenge.id}:${supplied}`).digest('hex');
     const matches = timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(challenge.code_hash, 'hex'));
     if (!matches) {
-      usersDb.prepare('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?').run(challenge.id);
+      await usersDb.prepare('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?').run(challenge.id);
       return jsonResponse(response, 400, { error: 'The verification code is incorrect.' });
     }
-    usersDb.prepare('UPDATE otp_challenges SET verified = 1 WHERE id = ?').run(challenge.id);
+    await usersDb.prepare('UPDATE otp_challenges SET verified = 1 WHERE id = ?').run(challenge.id);
     return jsonResponse(response, 200, { verified: true, contact: challenge.contact });
   }
 
@@ -1441,7 +1481,7 @@ async function handleApi(request, response, url) {
       return jsonResponse(response, 400, { error: 'Enter your name, a valid username and password, choose an account type, and accept the terms.' });
     }
     const contact = normalizeContact(body.contact);
-    const challenge = usersDb.prepare('SELECT * FROM otp_challenges WHERE id = ?').get(body.otpChallengeId);
+    const challenge = await usersDb.prepare('SELECT * FROM otp_challenges WHERE id = ?').get(body.otpChallengeId);
     if (!contact || !challenge || !challenge.verified || challenge.contact !== contact || challenge.expires_at <= Date.now()) {
       return jsonResponse(response, 400, { error: 'Verify your email address or Philippine phone number before registering.' });
     }
@@ -1457,45 +1497,75 @@ async function handleApi(request, response, url) {
         || (body.applicantType === 'group' && !body.documents.daAccreditation)) {
         return jsonResponse(response, 400, { error: 'Farmer applications require seller name, location, specialty, story, government ID, proof of address, bank proof, applicant type, and DA accreditation for groups.' });
       }
-      farmerDocuments = Object.fromEntries(requiredDocuments.map((key) => [key, validateFarmerDocument(key, body.documents[key])]));
+      farmerDocuments = {};
+      for (const key of requiredDocuments) {
+        const documentId = body.documents[key];
+        if (typeof documentId !== 'string' || !/^[a-f0-9]{32}$/.test(documentId)) {
+          return jsonResponse(response, 400, { error: `Upload the ${key} document again.` });
+        }
+        const document = await usersDb.prepare(`
+          SELECT id, name, content_type FROM farmer_documents
+          WHERE id = ? AND challenge_id = ? AND purpose = ? AND user_id IS NULL
+        `).get(documentId, challenge.id, key);
+        if (!document) return jsonResponse(response, 400, { error: `Upload the ${key} document again.` });
+        farmerDocuments[key] = { filename: document.id, name: document.name, contentType: document.content_type };
+      }
       if (body.applicantType === 'group') {
-        farmerDocuments.daAccreditation = validateFarmerDocument('DA accreditation', body.documents.daAccreditation);
+        const documentId = body.documents.daAccreditation;
+        if (typeof documentId !== 'string' || !/^[a-f0-9]{32}$/.test(documentId)) {
+          return jsonResponse(response, 400, { error: 'Upload the DA accreditation document again.' });
+        }
+        const document = await usersDb.prepare(`
+          SELECT id, name, content_type FROM farmer_documents
+          WHERE id = ? AND challenge_id = ? AND purpose = ? AND user_id IS NULL
+        `).get(documentId, challenge.id, 'daAccreditation');
+        if (!document) return jsonResponse(response, 400, { error: 'Upload the DA accreditation document again.' });
+        farmerDocuments.daAccreditation = {
+          filename: document.id,
+          name: document.name,
+          contentType: document.content_type
+        };
       }
     }
-    const profileImage = body.profilePicture ? validImage(body.profilePicture, 'profiles') : null;
+    const profileImage = body.profilePicture ? await validImage(body.profilePicture, 'profiles') : null;
     const username = body.username.toLowerCase();
     const credentials = hashPassword(body.password);
     try {
-      const result = usersDb.prepare(
+      const result = await usersDb.prepare(
         'INSERT INTO users (username, password_hash, password_salt) VALUES (?, ?, ?)'
       ).run(username, credentials.hash, credentials.salt);
-      const savedProfileImage = profileImage ? storeImage('profiles', `user-${result.lastInsertRowid}`, profileImage) : null;
-      usersDb.prepare(`INSERT INTO profiles (user_id, display_name, profile_picture, contact, account_type)
+      const savedProfileImage = profileImage ? await storeImage('profiles', `user-${result.lastInsertRowid}`, profileImage) : null;
+      await usersDb.prepare(`INSERT INTO profiles (user_id, display_name, profile_picture, contact, account_type)
         VALUES (?, ?, ?, ?, ?)`).run(result.lastInsertRowid, body.displayName.trim(), savedProfileImage, contact, body.accountType);
       if (body.accountType === 'farmer') {
-        const storedDocuments = Object.fromEntries(Object.entries(farmerDocuments)
-          .map(([key, document]) => [key, storeFarmerDocument(result.lastInsertRowid, key, document)]));
+        const storedDocuments = { ...farmerDocuments };
+        for (const document of Object.values(farmerDocuments)) {
+          await usersDb.prepare(`
+            UPDATE farmer_documents SET user_id = ?, challenge_id = NULL
+            WHERE id = ? AND challenge_id = ?
+          `).run(result.lastInsertRowid, document.filename, challenge.id);
+        }
         storedDocuments.profile = {
           name: body.farmerProfile.name.trim().slice(0, 140),
           location: body.farmerProfile.location.trim().slice(0, 140),
           specialty: body.farmerProfile.specialty.trim().slice(0, 240),
           story: body.farmerProfile.story.trim().slice(0, 1200)
         };
-        usersDb.prepare('INSERT INTO farmer_applications (user_id, applicant_type, documents_json) VALUES (?, ?, ?)')
+        await usersDb.prepare('INSERT INTO farmer_applications (user_id, applicant_type, documents_json) VALUES (?, ?, ?)')
           .run(result.lastInsertRowid, body.applicantType, JSON.stringify(storedDocuments));
-        usersDb.prepare('DELETE FROM otp_challenges WHERE id = ?').run(challenge.id);
+        await usersDb.prepare('DELETE FROM otp_challenges WHERE id = ?').run(challenge.id);
         return jsonResponse(response, 202, {
           pending: true,
           message: 'Your farmer application is pending administrator document verification. You can sign in after approval.'
         });
       }
-      const user = usersDb.prepare(`
+      const user = await usersDb.prepare(`
         SELECT users.id, users.username, users.role, profiles.account_type, profiles.contact,
           profiles.display_name, profiles.profile_picture
         FROM users JOIN profiles ON profiles.user_id = users.id WHERE users.id = ?
       `).get(result.lastInsertRowid);
-      usersDb.prepare('DELETE FROM otp_challenges WHERE id = ?').run(challenge.id);
-      const token = createSession(user.id);
+      await usersDb.prepare('DELETE FROM otp_challenges WHERE id = ?').run(challenge.id);
+      const token = await createSession(user.id);
       return jsonResponse(response, 201, { user: publicUser(user) }, { 'Set-Cookie': sessionCookieHeader(token, request) });
     } catch (error) {
       if (String(error.message).includes('UNIQUE constraint failed')) {
@@ -1512,7 +1582,7 @@ async function handleApi(request, response, url) {
     const attemptKey = `${address}:${identifier}`;
     const attempt = loginAttempts.get(attemptKey) || { count: 0, lockouts: 0, until: 0 };
     if (attempt.until > Date.now()) return jsonResponse(response, 429, { error: `Too many login attempts. Try again in ${Math.ceil((attempt.until - Date.now()) / 60000)} minute(s).` });
-    const user = usersDb.prepare(`
+    const user = await usersDb.prepare(`
       SELECT users.id, users.username, users.role, users.password_hash, users.password_salt,
         profiles.account_type, profiles.contact, profiles.display_name, profiles.profile_picture,
         farmer_applications.status AS farmer_status
@@ -1555,21 +1625,35 @@ async function handleApi(request, response, url) {
     }
     user.role = effectiveRole;
     loginAttempts.delete(attemptKey);
-    const token = createSession(user.id);
+    const token = await createSession(user.id);
     return jsonResponse(response, 200, { user: publicUser(user) }, { 'Set-Cookie': sessionCookieHeader(token, request) });
   }
 
   if (method === 'POST' && pathname === '/api/auth/logout') {
     const token = parseCookies(request.headers.cookie)[sessionCookie];
-    if (token) usersDb.prepare('DELETE FROM sessions WHERE token_hash = ?').run(
+    if (token) await usersDb.prepare('DELETE FROM sessions WHERE token_hash = ?').run(
       createHash('sha256').update(token).digest('hex')
     );
     return jsonResponse(response, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie(request) });
   }
 
-  const user = currentUser(request);
+  const user = await currentUser(request);
+  const uploadedAssetMatch = /^\/api\/uploads\/([a-f0-9]{32})$/.exec(pathname);
+  if (method === 'GET' && uploadedAssetMatch) {
+    const upload = await usersDb.prepare('SELECT folder, content, content_type FROM uploads WHERE id = ?')
+      .get(uploadedAssetMatch[1]);
+    if (!upload || (upload.folder === 'profiles' && !user)) {
+      return response.writeHead(404, { 'Cache-Control': 'no-store' }).end('Not found');
+    }
+    response.writeHead(200, {
+      'Content-Type': upload.content_type,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': upload.folder === 'profiles' ? 'private, no-store' : 'public, max-age=31536000, immutable'
+    });
+    return response.end(Buffer.from(upload.content));
+  }
   // Administrators also get their private dashboard address so the navbar link works.
-  const sessionPayload = () => ({ ...publicUser(user), ...(user.role === 'admin' ? { adminPath: `${privateAdminPath}/` } : {}) });
+  const sessionPayload = () => ({ ...publicUser(user), ...(user.role === 'admin' ? { adminPath: adminDashboardPath } : {}) });
   if (method === 'GET' && pathname === '/api/auth/me') {
     if (!user) return jsonResponse(response, 401, { error: 'Please log in.' });
     return jsonResponse(response, 200, { user: sessionPayload() });
@@ -1579,7 +1663,7 @@ async function handleApi(request, response, url) {
     return jsonResponse(response, 200, { user: user ? sessionPayload() : null });
   }
   if (method === 'GET' && pathname === '/api/assistant/knowledge') {
-    return jsonResponse(response, 200, { records: listAssistantKnowledge() });
+    return jsonResponse(response, 200, { records: await listAssistantKnowledge() });
   }
   if (method === 'POST' && pathname === '/api/assistant/chat') {
     const body = await readJson(request);
@@ -1611,7 +1695,7 @@ async function handleApi(request, response, url) {
     }
 
     const normalizeQuestion = (value) => cleanText(value, 800).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const exactAnswer = listAssistantKnowledge().find((record) => (
+    const exactAnswer = (await listAssistantKnowledge()).find((record) => (
       normalizeQuestion(record.title) === normalizeQuestion(message)
     ));
     if (exactAnswer) {
@@ -1628,7 +1712,7 @@ async function handleApi(request, response, url) {
       });
     }
 
-    const contextText = retrieveRagContext(message);
+    const contextText = await retrieveRagContext(message);
     const systemPrompt = buildAssistantSystemPrompt(contextText);
     const history = session.messages.slice(-8).map((entry) => ({ role: entry.role, content: entry.content }));
     const modeHint = mode === 'recipe'
@@ -1644,7 +1728,7 @@ async function handleApi(request, response, url) {
       session.messages = session.messages.slice(-12);
       return jsonResponse(response, 200, { reply, source: 'gemini', model: geminiModel, aiAvailable: true });
     } catch (error) {
-      const fallback = buildLocalAssistantReply(message);
+      const fallback = await buildLocalAssistantReply(message);
       session.messages.push({ role: 'user', content: message }, { role: 'assistant', content: fallback });
       session.messages = session.messages.slice(-12);
       return jsonResponse(response, 200, {
@@ -1693,8 +1777,8 @@ async function handleApi(request, response, url) {
     });
   }
   if (method === 'GET' && pathname === '/api/featured') {
-    const products = listCatalog().products;
-    const counts = listingOrderCounts();
+    const products = (await listCatalog()).products;
+    const counts = await listingOrderCounts();
     const qualifying = products.map((product) => ({ ...product, orderCount: counts.get(product.id) || 0 }))
       .filter((product) => product.orderCount >= 10)
       .sort((left, right) => right.orderCount - left.orderCount || left.name.localeCompare(right.name));
@@ -1705,7 +1789,7 @@ async function handleApi(request, response, url) {
   if (method === 'GET' && pathname === '/api/reviews') {
     const listingId = url.searchParams.get('listingId');
     if (!listingId || listingId.length > 100) return jsonResponse(response, 400, { error: 'Choose a listing to view reviews.' });
-    const saved = usersDb.prepare(`
+    const saved = await usersDb.prepare(`
       SELECT reviews.id, reviews.listing_id AS listingId, reviews.rating, reviews.comment, reviews.created_at,
         profiles.display_name AS displayName
       FROM reviews JOIN profiles ON profiles.user_id = reviews.user_id
@@ -1713,9 +1797,17 @@ async function handleApi(request, response, url) {
     `).all(listingId);
     const reviews = saved;
     const average = reviews.length ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length : null;
-    const counts = listingOrderCounts();
-    const canReview = !!(user && usersDb.prepare("SELECT items_json FROM orders WHERE user_id = ? AND status = 'completed'").all(user.id)
-      .some((order) => orderContainsReviewTarget(JSON.parse(order.items_json), listingId)));
+    const counts = await listingOrderCounts();
+    let canReview = false;
+    if (user) {
+      const orders = await usersDb.prepare("SELECT items_json FROM orders WHERE user_id = ? AND status = 'completed'").all(user.id);
+      for (const order of orders) {
+        if (await orderContainsReviewTarget(JSON.parse(order.items_json), listingId)) {
+          canReview = true;
+          break;
+        }
+      }
+    }
     return jsonResponse(response, 200, {
       reviews,
       count: reviews.length,
@@ -1734,26 +1826,26 @@ async function handleApi(request, response, url) {
     const hasProfilePicture = Object.hasOwn(body, 'profilePicture');
     let profilePicture = user.profile_picture || null;
     if (hasProfilePicture) {
-      const validatedImage = validImage(body.profilePicture, 'profiles');
-      profilePicture = storeImage('profiles', `user-${user.id}`, validatedImage);
+      const validatedImage = await validImage(body.profilePicture, 'profiles');
+      profilePicture = await storeImage('profiles', `user-${user.id}`, validatedImage);
     }
-    usersDb.prepare(`
+    await usersDb.prepare(`
       UPDATE profiles
       SET display_name = ?, profile_picture = ?, updated_at = CURRENT_TIMESTAMP
       WHERE user_id = ?
     `).run(body.displayName.trim(), profilePicture, user.id);
     if (hasProfilePicture && user.profile_picture !== profilePicture) {
-      removeUploadedImage(user.profile_picture);
+      await removeUploadedImage(user.profile_picture);
     }
     return jsonResponse(response, 200, {
-      user: publicUser(usersDb.prepare(`
+      user: publicUser(await usersDb.prepare(`
         SELECT users.id, users.username, users.role, profiles.display_name, profiles.profile_picture
         FROM users JOIN profiles ON profiles.user_id = users.id WHERE users.id = ?
       `).get(user.id))
     });
   }
   if (method === 'GET' && pathname === '/api/profile/orders') {
-    const orders = usersDb.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC').all(user.id)
+    const orders = (await usersDb.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC').all(user.id))
       .map((order) => ({ ...order, items: JSON.parse(order.items_json) }));
     return jsonResponse(response, 200, { orders });
   }
@@ -1764,17 +1856,23 @@ async function handleApi(request, response, url) {
       || typeof body.comment !== 'string' || body.comment.length > 500) {
       return jsonResponse(response, 400, { error: 'Choose a rating from 1–5 and keep the comment under 500 characters.' });
     }
-    const eligible = usersDb.prepare("SELECT items_json FROM orders WHERE user_id = ? AND status = 'completed'").all(user.id)
-      .some((order) => orderContainsReviewTarget(JSON.parse(order.items_json), body.listingId));
+    const completedOrders = await usersDb.prepare("SELECT items_json FROM orders WHERE user_id = ? AND status = 'completed'").all(user.id);
+    let eligible = false;
+    for (const order of completedOrders) {
+      if (await orderContainsReviewTarget(JSON.parse(order.items_json), body.listingId)) {
+        eligible = true;
+        break;
+      }
+    }
     if (!eligible) return jsonResponse(response, 403, { error: 'Reviews are available after an order containing this item is marked delivered.' });
-    usersDb.prepare(`
+    await usersDb.prepare(`
       INSERT INTO reviews (user_id, listing_id, rating, comment) VALUES (?, ?, ?, ?)
       ON CONFLICT(user_id, listing_id) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, created_at = CURRENT_TIMESTAMP
     `).run(user.id, body.listingId, body.rating, body.comment.trim());
     return jsonResponse(response, 201, { ok: true });
   }
   if (method === 'POST' && pathname === '/api/orders') {
-    const order = createOrder(user.id, await readJson(request));
+    const order = await createOrder(user.id, await readJson(request));
     return jsonResponse(response, 201, { order });
   }
 
@@ -1782,7 +1880,7 @@ async function handleApi(request, response, url) {
     if (!['customer', 'farmer'].includes(user.role)) return jsonResponse(response, 403, { error: 'Chat is available to buyers and verified farmers.' });
     const body = await readJson(request);
     const target = Number(body.userId);
-    const other = usersDb.prepare(`
+    const other = await usersDb.prepare(`
       SELECT users.id, CASE WHEN profiles.account_type = 'farmer' AND farmer_applications.status = 'approved'
         THEN 'farmer' ELSE 'customer' END AS role
       FROM users JOIN profiles ON profiles.user_id = users.id
@@ -1794,34 +1892,36 @@ async function handleApi(request, response, url) {
     }
     const customerId = user.role === 'customer' ? user.id : other.id;
     const farmerId = user.role === 'farmer' ? user.id : other.id;
-    usersDb.prepare('INSERT OR IGNORE INTO conversations (customer_id, farmer_id) VALUES (?, ?)').run(customerId, farmerId);
-    const conversation = usersDb.prepare('SELECT * FROM conversations WHERE customer_id = ? AND farmer_id = ?').get(customerId, farmerId);
+    await usersDb.prepare('INSERT OR IGNORE INTO conversations (customer_id, farmer_id) VALUES (?, ?)').run(customerId, farmerId);
+    const conversation = await usersDb.prepare('SELECT * FROM conversations WHERE customer_id = ? AND farmer_id = ?').get(customerId, farmerId);
     return jsonResponse(response, 200, { conversation });
   }
   if (method === 'GET' && pathname === '/api/chat') {
-    const conversations = usersDb.prepare(`
+    const conversationRows = await usersDb.prepare(`
       SELECT conversations.*, buyer.username AS buyer_username, farmer.username AS farmer_username
       FROM conversations
       JOIN users AS buyer ON buyer.id = conversations.customer_id
       JOIN users AS farmer ON farmer.id = conversations.farmer_id
       WHERE customer_id = ? OR farmer_id = ?
       ORDER BY conversations.created_at DESC
-    `).all(user.id, user.id).map((conversation) => ({
-      ...conversation,
-      relatedOrders: usersDb.prepare(`
+    `).all(user.id, user.id);
+    const conversations = [];
+    for (const conversation of conversationRows) {
+      const relatedOrders = await usersDb.prepare(`
         SELECT orders.id, orders.status, orders.fulfillment, orders.created_at
         FROM conversation_orders
         JOIN orders ON orders.id = conversation_orders.order_id
         WHERE conversation_orders.conversation_id = ?
         ORDER BY orders.created_at DESC
-      `).all(conversation.id),
-      messages: usersDb.prepare(`
+      `).all(conversation.id);
+      const messages = await usersDb.prepare(`
         SELECT messages.id, messages.sender_id AS senderId, messages.body, messages.created_at,
           profiles.display_name AS senderName
         FROM messages JOIN profiles ON profiles.user_id = messages.sender_id
         WHERE conversation_id = ? ORDER BY messages.created_at
-      `).all(conversation.id)
-    }));
+      `).all(conversation.id);
+      conversations.push({ ...conversation, relatedOrders, messages });
+    }
     return jsonResponse(response, 200, { conversations });
   }
   if (method === 'POST' && pathname === '/api/chat') {
@@ -1831,10 +1931,10 @@ async function handleApi(request, response, url) {
     if (!Number.isInteger(conversationId) || !message || message.length > 2000) {
       return jsonResponse(response, 400, { error: 'Enter a message up to 2,000 characters.' });
     }
-    const conversation = usersDb.prepare('SELECT * FROM conversations WHERE id = ? AND (customer_id = ? OR farmer_id = ?)')
+    const conversation = await usersDb.prepare('SELECT * FROM conversations WHERE id = ? AND (customer_id = ? OR farmer_id = ?)')
       .get(conversationId, user.id, user.id);
     if (!conversation) return jsonResponse(response, 404, { error: 'Conversation not found.' });
-    usersDb.prepare('INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)')
+    await usersDb.prepare('INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)')
       .run(conversationId, user.id, message);
     return jsonResponse(response, 201, { ok: true });
   }
@@ -1842,55 +1942,59 @@ async function handleApi(request, response, url) {
   if (pathname.startsWith('/api/farmer/')) {
     if (user.role !== 'farmer') return jsonResponse(response, 403, { error: 'Verified farmer access is required.' });
     if (method === 'GET' && pathname === '/api/farmer/listings') {
-      const entries = listingsDb.prepare("SELECT * FROM listings WHERE owner_id = ? AND type <> 'farmers' ORDER BY updated_at DESC").all(user.id).map(readListing);
+      const entries = (await listingsDb.prepare("SELECT * FROM listings WHERE owner_id = ? AND type <> 'farmers' ORDER BY updated_at DESC").all(user.id)).map(readListing);
       return jsonResponse(response, 200, { entries });
     }
     if (method === 'POST' && pathname === '/api/farmer/listings') {
       const body = await readJson(request);
       if (!['products', 'recipes', 'recipePackages'].includes(body.type)) return jsonResponse(response, 400, { error: 'Farmers may submit products, recipes, and meal kits.' });
-      const validated = validateListing(body.type, body.entry);
+      const validated = await validateListing(body.type, body.entry);
       const id = `${body.type === 'recipePackages' ? 'kit' : body.type.slice(0, -1)}-${randomBytes(8).toString('hex')}`;
       const folder = { products: 'marketplace', recipes: 'recipes', recipePackages: 'meal_kits' }[body.type];
-      const imagePath = storeImage(folder, id, validated.image);
-      listingsDb.prepare(`
+      const imagePath = await storeImage(folder, id, validated.image);
+      await listingsDb.prepare(`
         INSERT INTO listings (id, type, name, data_json, image_path, owner_id, review_status)
         VALUES (?, ?, ?, ?, ?, ?, 'pending')
       `).run(id, body.type, validated.name, JSON.stringify(validated.payload), imagePath, user.id);
-      return jsonResponse(response, 202, { entry: readListing(listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(id)) });
+      return jsonResponse(response, 202, { entry: readListing(await listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(id)) });
     }
     const farmerListingMatch = /^\/api\/farmer\/listings\/([a-zA-Z0-9_-]+)$/.exec(pathname);
     if (farmerListingMatch && method === 'PUT') {
-      const row = listingsDb.prepare('SELECT * FROM listings WHERE id = ? AND owner_id = ?').get(farmerListingMatch[1], user.id);
+      const row = await listingsDb.prepare('SELECT * FROM listings WHERE id = ? AND owner_id = ?').get(farmerListingMatch[1], user.id);
       if (!row) return jsonResponse(response, 404, { error: 'Farmer listing not found.' });
       const body = await readJson(request);
-      const validated = validateListing(row.type, body.entry);
-      const updatedImage = storeImage({ products: 'marketplace', recipes: 'recipes', recipePackages: 'meal_kits' }[row.type], row.id, validated.image);
-      listingsDb.prepare(`
+      const validated = await validateListing(row.type, body.entry);
+      const updatedImage = await storeImage({ products: 'marketplace', recipes: 'recipes', recipePackages: 'meal_kits' }[row.type], row.id, validated.image);
+      await listingsDb.prepare(`
         UPDATE listings SET name = ?, data_json = ?, image_path = ?, review_status = 'pending', updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND owner_id = ?
       `).run(validated.name, JSON.stringify(validated.payload), updatedImage, row.id, user.id);
-      return jsonResponse(response, 202, { entry: readListing(listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(row.id)) });
+      return jsonResponse(response, 202, { entry: readListing(await listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(row.id)) });
     }
     if (method === 'GET' && pathname === '/api/farmer/orders') {
-      const ownedIds = new Set(listingsDb.prepare('SELECT id FROM listings WHERE owner_id = ?').all(user.id).map((row) => row.id));
-      const orders = usersDb.prepare(`
+      const ownedIds = new Set((await listingsDb.prepare('SELECT id FROM listings WHERE owner_id = ?').all(user.id)).map((row) => row.id));
+      const orderRows = await usersDb.prepare(`
         SELECT orders.*, users.username
         FROM orders JOIN users ON users.id = orders.user_id
         ORDER BY orders.created_at DESC
-      `).all().map((order) => ({ ...order, items: JSON.parse(order.items_json) }))
-        .filter((order) => orderTouchesOwnedListings(order.items, ownedIds));
+      `).all();
+      const orders = [];
+      for (const order of orderRows) {
+        const parsedOrder = { ...order, items: JSON.parse(order.items_json) };
+        if (await orderTouchesOwnedListings(parsedOrder.items, ownedIds)) orders.push(parsedOrder);
+      }
       return jsonResponse(response, 200, { orders });
     }
     const farmerOrderMatch = /^\/api\/farmer\/orders\/([a-zA-Z0-9_-]+)$/.exec(pathname);
     if (farmerOrderMatch && method === 'PATCH') {
-      const order = usersDb.prepare('SELECT * FROM orders WHERE id = ?').get(farmerOrderMatch[1]);
+      const order = await usersDb.prepare('SELECT * FROM orders WHERE id = ?').get(farmerOrderMatch[1]);
       if (!order) return jsonResponse(response, 404, { error: 'Order not found.' });
-      const ownedIds = new Set(listingsDb.prepare('SELECT id FROM listings WHERE owner_id = ?').all(user.id).map((row) => row.id));
-      const hasOwnedItem = orderTouchesOwnedListings(JSON.parse(order.items_json), ownedIds);
+      const ownedIds = new Set((await listingsDb.prepare('SELECT id FROM listings WHERE owner_id = ?').all(user.id)).map((row) => row.id));
+      const hasOwnedItem = await orderTouchesOwnedListings(JSON.parse(order.items_json), ownedIds);
       if (!hasOwnedItem) return jsonResponse(response, 403, { error: 'This order does not contain your listings.' });
       const body = await readJson(request);
       if (!['to_receive', 'to_pickup', 'completed'].includes(body.status)) return jsonResponse(response, 400, { error: 'Choose a valid delivery status.' });
-      const result = setOrderStatus(order.id, body.status);
+      const result = await setOrderStatus(order.id, body.status);
       return result.error ? jsonResponse(response, result.status, { error: result.error }) : jsonResponse(response, 200, { ok: true });
     }
     return jsonResponse(response, 404, { error: 'Farmer route not found.' });
@@ -1900,45 +2004,47 @@ async function handleApi(request, response, url) {
     return jsonResponse(response, 403, { error: 'Administrator access is required.' });
   }
   if (method === 'GET' && pathname === '/api/admin/farmer-applications') {
-    const applications = usersDb.prepare(`
+    const applications = (await usersDb.prepare(`
       SELECT farmer_applications.user_id AS userId, farmer_applications.applicant_type AS applicantType,
         farmer_applications.documents_json AS documents, farmer_applications.status, farmer_applications.submitted_at AS submittedAt,
         users.username, profiles.display_name AS displayName, profiles.contact
       FROM farmer_applications JOIN users ON users.id = farmer_applications.user_id
       JOIN profiles ON profiles.user_id = users.id
       ORDER BY farmer_applications.submitted_at
-    `).all().map((application) => ({ ...application, documents: JSON.parse(application.documents) }));
+    `).all()).map((application) => ({ ...application, documents: JSON.parse(application.documents) }));
     return jsonResponse(response, 200, { applications });
   }
   const farmerDocumentMatch = /^\/api\/admin\/farmer-documents\/(\d+)\/(governmentId|proofOfAddress|bankProof|daAccreditation)$/.exec(pathname);
   if (farmerDocumentMatch && method === 'GET') {
-    const application = usersDb.prepare('SELECT documents_json FROM farmer_applications WHERE user_id = ?')
+    const application = await usersDb.prepare('SELECT documents_json FROM farmer_applications WHERE user_id = ?')
       .get(Number(farmerDocumentMatch[1]));
     const document = application && JSON.parse(application.documents_json)[farmerDocumentMatch[2]];
-    if (!document || !/^\d+-(?:governmentId|proofOfAddress|bankProof|daAccreditation)-[a-f0-9]{24}\.(?:pdf|jpg|png)$/.test(document.filename)) {
+    if (!document || !/^[a-f0-9]{32}$/.test(document.filename)) {
       return jsonResponse(response, 404, { error: 'Verification document not found.' });
     }
-    const file = resolve(dataDirectory, 'farmer-documents', document.filename);
-    if (!existsSync(file)) return jsonResponse(response, 404, { error: 'Verification document is no longer available.' });
-    const contentType = ['application/pdf', 'image/jpeg', 'image/png'].includes(document.contentType)
-      ? document.contentType : 'application/octet-stream';
+    const stored = await usersDb.prepare(`
+      SELECT content, content_type FROM farmer_documents WHERE id = ? AND user_id = ?
+    `).get(document.filename, Number(farmerDocumentMatch[1]));
+    if (!stored) return jsonResponse(response, 404, { error: 'Verification document is no longer available.' });
+    const contentType = ['application/pdf', 'image/jpeg', 'image/png'].includes(stored.content_type)
+      ? stored.content_type : 'application/octet-stream';
     response.writeHead(200, {
       'Content-Type': contentType,
       'Content-Disposition': 'inline',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff'
     });
-    return response.end(readFileSync(file));
+    return response.end(Buffer.from(stored.content));
   }
   const applicationMatch = /^\/api\/admin\/farmer-applications\/(\d+)$/.exec(pathname);
   if (applicationMatch && method === 'PATCH') {
     const body = await readJson(request);
     if (!['approved', 'rejected'].includes(body.status)) return jsonResponse(response, 400, { error: 'Choose approved or rejected.' });
-    const application = usersDb.prepare(`
+    const application = await usersDb.prepare(`
       SELECT applicant_type, documents_json FROM farmer_applications WHERE user_id = ?
     `).get(Number(applicationMatch[1]));
     if (!application) return jsonResponse(response, 404, { error: 'Farmer application not found.' });
-    const result = usersDb.prepare(`
+    const result = await usersDb.prepare(`
       UPDATE farmer_applications SET status = ?, reviewed_at = CURRENT_TIMESTAMP WHERE user_id = ?
     `).run(body.status, Number(applicationMatch[1]));
     if (body.status === 'approved') {
@@ -1952,7 +2058,7 @@ async function handleApi(request, response, url) {
           story: farmerProfile.story,
           followers: 0
         };
-        listingsDb.prepare(`
+        await listingsDb.prepare(`
           INSERT OR REPLACE INTO listings (id, type, name, data_json, owner_id, review_status)
           VALUES (?, 'farmers', ?, ?, ?, 'approved')
         `).run(farmerId, farmerProfile.name, JSON.stringify(farmerData), Number(applicationMatch[1]));
@@ -1962,83 +2068,83 @@ async function handleApi(request, response, url) {
       : jsonResponse(response, 404, { error: 'Farmer application not found.' });
   }
   if (method === 'GET' && pathname === '/api/admin/assistant-data') {
-    return jsonResponse(response, 200, { records: listAssistantKnowledge(true) });
+    return jsonResponse(response, 200, { records: await listAssistantKnowledge(true) });
   }
   if (method === 'POST' && pathname === '/api/admin/assistant-data') {
     const data = validateAssistantKnowledge(await readJson(request));
-    const result = aiDb.prepare(`
+    const result = await aiDb.prepare(`
       INSERT INTO knowledge_records (category, title, content, enabled)
       VALUES (?, ?, ?, ?)
     `).run(data.category, data.title, data.content, data.enabled);
     return jsonResponse(response, 201, {
-      record: aiDb.prepare('SELECT * FROM knowledge_records WHERE id = ?').get(result.lastInsertRowid)
+      record: await aiDb.prepare('SELECT * FROM knowledge_records WHERE id = ?').get(result.lastInsertRowid)
     });
   }
   const assistantDataMatch = /^\/api\/admin\/assistant-data\/(\d+)$/.exec(pathname);
   if (assistantDataMatch && method === 'PUT') {
     const data = validateAssistantKnowledge(await readJson(request));
-    const result = aiDb.prepare(`
+    const result = await aiDb.prepare(`
       UPDATE knowledge_records
       SET category = ?, title = ?, content = ?, enabled = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(data.category, data.title, data.content, data.enabled, Number(assistantDataMatch[1]));
     if (!result.changes) return jsonResponse(response, 404, { error: 'Assistant data entry not found.' });
     return jsonResponse(response, 200, {
-      record: aiDb.prepare('SELECT * FROM knowledge_records WHERE id = ?').get(Number(assistantDataMatch[1]))
+      record: await aiDb.prepare('SELECT * FROM knowledge_records WHERE id = ?').get(Number(assistantDataMatch[1]))
     });
   }
   if (assistantDataMatch && method === 'DELETE') {
-    const result = aiDb.prepare('DELETE FROM knowledge_records WHERE id = ?').run(Number(assistantDataMatch[1]));
+    const result = await aiDb.prepare('DELETE FROM knowledge_records WHERE id = ?').run(Number(assistantDataMatch[1]));
     return result.changes
       ? jsonResponse(response, 200, { ok: true })
       : jsonResponse(response, 404, { error: 'Assistant data entry not found.' });
   }
   if (method === 'GET' && pathname === '/api/admin/listings') {
-    return jsonResponse(response, 200, listCatalog(true));
+    return jsonResponse(response, 200, await listCatalog(true));
   }
   if (method === 'POST' && pathname === '/api/admin/listings') {
     const body = await readJson(request);
     const { type, entry } = body;
     if (!types.has(type)) return jsonResponse(response, 400, { error: 'Choose a valid listing type.' });
-    const validated = validateListing(type, entry);
+    const validated = await validateListing(type, entry);
     const id = typeof entry.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(entry.id)
       ? entry.id
       : `${type === 'recipePackages' ? 'kit' : type.slice(0, -1)}-${randomBytes(8).toString('hex')}`;
-    if (listingsDb.prepare('SELECT 1 FROM listings WHERE id = ?').get(id)) {
+    if (await listingsDb.prepare('SELECT 1 FROM listings WHERE id = ?').get(id)) {
       return jsonResponse(response, 409, { error: 'A listing with that ID already exists.' });
     }
     const imageFolder = { products: 'marketplace', farmers: 'farmers', recipes: 'recipes', recipePackages: 'meal_kits' }[type];
-    const imagePath = storeImage(imageFolder, id, validated.image);
+    const imagePath = await storeImage(imageFolder, id, validated.image);
     try {
-      listingsDb.prepare(
+      await listingsDb.prepare(
         'INSERT INTO listings (id, type, name, data_json, image_path) VALUES (?, ?, ?, ?, ?)'
       ).run(id, type, validated.name, JSON.stringify(validated.payload), imagePath);
     } catch (error) {
       if (String(error.message).includes('UNIQUE constraint failed')) return jsonResponse(response, 409, { error: 'A listing with that ID already exists.' });
       throw error;
     }
-    return jsonResponse(response, 201, { entry: readListing(listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(id)) });
+    return jsonResponse(response, 201, { entry: readListing(await listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(id)) });
   }
   const listingMatch = /^\/api\/admin\/listings\/([a-zA-Z0-9_-]+)$/.exec(pathname);
   if (listingMatch && method === 'PUT') {
-    const row = listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(listingMatch[1]);
+    const row = await listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(listingMatch[1]);
     if (!row) return jsonResponse(response, 404, { error: 'Listing not found.' });
     const body = await readJson(request);
     if (body.type !== row.type) return jsonResponse(response, 400, { error: 'Listing type cannot be changed while editing.' });
-    const validated = validateListing(row.type, body.entry);
+    const validated = await validateListing(row.type, body.entry);
     const imageFolder = { products: 'marketplace', farmers: 'farmers', recipes: 'recipes', recipePackages: 'meal_kits' }[row.type];
-    const imagePath = storeImage(imageFolder, row.id, validated.image);
-    listingsDb.prepare(`
+    const imagePath = await storeImage(imageFolder, row.id, validated.image);
+    await listingsDb.prepare(`
       UPDATE listings SET name = ?, data_json = ?, image_data = NULL, image_path = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
     `).run(validated.name, JSON.stringify(validated.payload), imagePath, row.id);
-    if (imagePath !== row.image_path) removeUploadedImage(row.image_path);
-    return jsonResponse(response, 200, { entry: readListing(listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(row.id)) });
+    if (imagePath !== row.image_path) await removeUploadedImage(row.image_path);
+    return jsonResponse(response, 200, { entry: readListing(await listingsDb.prepare('SELECT * FROM listings WHERE id = ?').get(row.id)) });
   }
   if (listingMatch && method === 'DELETE') {
-    const row = listingsDb.prepare('SELECT type, image_path FROM listings WHERE id = ?').get(listingMatch[1]);
+    const row = await listingsDb.prepare('SELECT type, image_path FROM listings WHERE id = ?').get(listingMatch[1]);
     if (!row) return jsonResponse(response, 404, { error: 'Listing not found.' });
     if (row.type === 'products') {
-      const referencing = listingsDb.prepare('SELECT name, data_json FROM listings WHERE type IN (?, ?)').all('recipes', 'recipePackages')
+      const referencing = (await listingsDb.prepare('SELECT name, data_json FROM listings WHERE type IN (?, ?)').all('recipes', 'recipePackages'))
         .filter((entry) => (JSON.parse(entry.data_json).productIds || []).includes(listingMatch[1]))
         .map((entry) => entry.name);
       if (referencing.length) {
@@ -2047,25 +2153,25 @@ async function handleApi(request, response, url) {
         });
       }
     }
-    const result = listingsDb.prepare('DELETE FROM listings WHERE id = ?').run(listingMatch[1]);
-    if (result.changes) removeUploadedImage(row.image_path);
+    const result = await listingsDb.prepare('DELETE FROM listings WHERE id = ?').run(listingMatch[1]);
+    if (result.changes) await removeUploadedImage(row.image_path);
     return result.changes ? jsonResponse(response, 200, { ok: true }) : jsonResponse(response, 404, { error: 'Listing not found.' });
   }
   const listingStatusMatch = /^\/api\/admin\/listings\/([a-zA-Z0-9_-]+)\/status$/.exec(pathname);
   if (listingStatusMatch && method === 'PATCH') {
     const body = await readJson(request);
     if (!['approved', 'rejected'].includes(body.status)) return jsonResponse(response, 400, { error: 'Choose approved or rejected.' });
-    const result = listingsDb.prepare('UPDATE listings SET review_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    const result = await listingsDb.prepare('UPDATE listings SET review_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run(body.status, listingStatusMatch[1]);
     return result.changes ? jsonResponse(response, 200, { ok: true })
       : jsonResponse(response, 404, { error: 'Listing not found.' });
   }
   if (method === 'GET' && pathname === '/api/admin/orders') {
-    const orders = usersDb.prepare(`
+    const orders = (await usersDb.prepare(`
       SELECT orders.*, users.username
       FROM orders JOIN users ON users.id = orders.user_id
       ORDER BY orders.created_at DESC
-    `).all().map((order) => ({ ...order, items: JSON.parse(order.items_json) }));
+    `).all()).map((order) => ({ ...order, items: JSON.parse(order.items_json) }));
     return jsonResponse(response, 200, { orders });
   }
   const orderMatch = /^\/api\/admin\/orders\/([a-zA-Z0-9_-]+)$/.exec(pathname);
@@ -2074,7 +2180,7 @@ async function handleApi(request, response, url) {
     if (!['to_receive', 'to_pickup', 'completed'].includes(body.status)) {
       return jsonResponse(response, 400, { error: 'Choose a valid order status.' });
     }
-    const result = setOrderStatus(orderMatch[1], body.status);
+    const result = await setOrderStatus(orderMatch[1], body.status);
     return result.error ? jsonResponse(response, result.status, { error: result.error }) : jsonResponse(response, 200, { ok: true });
   }
 
@@ -2085,7 +2191,7 @@ async function handleApi(request, response, url) {
 // Pages that show the Leaflet map get a CSP that also allows unpkg and OpenStreetMap tiles.
 const mapPages = new Set(['/pages/home/home.html', '/pages/local-map/local-map.html']);
 
-function serveStatic(request, response, url, user) {
+async function serveStatic(request, response, url, user) {
   if (url.pathname === '/' || url.pathname === '/index.html') return redirect(response, '/pages/home/home.html');
   if (url.pathname === '/favicon.ico') return redirect(response, '/shared/assets/logo.png');
   const isAuthPage = ['/pages/login/login.html', '/pages/register/register.html'].includes(url.pathname);
@@ -2158,13 +2264,35 @@ function serveStatic(request, response, url, user) {
   }
 }
 
+async function initializeApplication() {
+  await initializeSchema();
+  await seedAdministrator();
+  await seedBuiltInListings();
+  const imageBackfill = [];
+  for (const [type, records] of Object.entries(builtInImages)) {
+    for (const [id, asset] of Object.entries(records)) {
+      imageBackfill.push({
+        sql: `UPDATE listings SET image_path = ?
+          WHERE type = ? AND id = ? AND image_path IS NULL AND (image_data IS NULL OR image_data = '')`,
+        args: [`/shared/assets/${asset}`, type, id]
+      });
+    }
+  }
+  if (imageBackfill.length) await listingsDb.batch(imageBackfill);
+  await seedExpandedDemoCatalog();
+  await seedFarmerCoordinates();
+}
+
+const databaseReady = initializeApplication();
+
 // Http Server
-const server = createServer(async (request, response) => {
+const requestHandler = async (request, response) => {
   let url;
   try {
+    await databaseReady;
     url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(request, response, url);
-    return serveStatic(request, response, url, currentUser(request));
+    return serveStatic(request, response, url, await currentUser(request));
   } catch (error) {
     console.error('Request failed:', error);
     if (!response.headersSent) return jsonResponse(response, error.status || 500, {
@@ -2172,27 +2300,38 @@ const server = createServer(async (request, response) => {
     });
     response.destroy();
   }
-});
-
-server.listen(port, host, () => {
-  console.log(`AniMo is listening on ${host}:${port}`);
-  if (host === '127.0.0.1' || host === 'localhost') {
-    console.log(`Open http://127.0.0.1:${port} to use AniMo.`);
-  }
-  console.log(`Private administrator sign-in path: ${privateAdminPath}`);
-  console.log(`User, listing, and AI databases are stored separately in ${dataDirectory}`);
-  if (!process.env.ANIMO_ADMIN_USERNAME) console.warn('Set ANIMO_ADMIN_USERNAME and ANIMO_ADMIN_PASSWORD to enable the private administrator route.');
-  console.log(geminiApiKey
-    ? `AI assistant: Google Gemini enabled (model ${geminiModel}).`
-    : 'AI assistant: GEMINI_API_KEY is not set, so the chat uses built-in AniMo answers.');
-});
+};
 
 // Database Shutdown
+let server;
 function closeDatabases() {
-  server.close();
-  usersDb.close();
-  listingsDb.close();
-  aiDb.close();
+  if (server) server.close();
+  closeDatabaseClients();
 }
-process.on('SIGINT', closeDatabases);
-process.on('SIGTERM', closeDatabases);
+
+if (require.main === module) {
+  server = createServer(requestHandler);
+  databaseReady.then(() => {
+    server.listen(port, host, () => {
+      console.log(`AniMo is listening on ${host}:${port}`);
+      if (host === '127.0.0.1' || host === 'localhost') {
+        console.log(`Open http://127.0.0.1:${port} to use AniMo.`);
+      }
+      console.log(`Private administrator sign-in path: ${privateAdminPath}`);
+      console.log(isRemote
+        ? 'User, listing, and AI data are connected to the shared Turso database.'
+        : `User, listing, and AI databases are stored separately in ${dataDirectory}`);
+      if (!process.env.ANIMO_ADMIN_USERNAME) console.warn('Set ANIMO_ADMIN_USERNAME and ANIMO_ADMIN_PASSWORD to enable the private administrator route.');
+      console.log(geminiApiKey
+        ? `AI assistant: Google Gemini enabled (model ${geminiModel}).`
+        : 'AI assistant: GEMINI_API_KEY is not set, so the chat uses built-in AniMo answers.');
+    });
+  }).catch((error) => {
+    console.error('AniMo database initialization failed:', error);
+    process.exitCode = 1;
+  });
+  process.on('SIGINT', closeDatabases);
+  process.on('SIGTERM', closeDatabases);
+}
+
+module.exports = { handleRequest: requestHandler, closeDatabases };

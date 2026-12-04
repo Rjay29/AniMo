@@ -12,8 +12,8 @@
 ![CSS3](https://img.shields.io/badge/Frontend-CSS3-1572B6?logo=css3&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/Frontend-JavaScript-F7DF1E?logo=javascript&logoColor=111827)
 ![Node.js](https://img.shields.io/badge/Backend-Node.js%2022.13%2B-339933?logo=nodedotjs&logoColor=white)
-![SQLite](https://img.shields.io/badge/Database-SQLite-003B57?logo=sqlite&logoColor=white)
-![Dependencies](https://img.shields.io/badge/npm%20packages-0-brightgreen)
+![Database](https://img.shields.io/badge/Database-SQLite%20%7C%20Turso-003B57?logo=sqlite&logoColor=white)
+![Dependencies](https://img.shields.io/badge/npm%20packages-1-brightgreen)
 
 </div>
 
@@ -21,7 +21,7 @@
 
 ## About
 
-AniMo is a responsive Filipino farm-marketplace demo built with HTML, CSS, browser JavaScript, Node.js, and built-in SQLite. Visitors can browse the public catalog without signing in; checkout, profile/order actions, chats, and farmer tools require the appropriate account.
+AniMo is a responsive Filipino farm-marketplace demo built with HTML, CSS, browser JavaScript, Node.js, and SQLite through libSQL. Visitors can browse the public catalog without signing in; checkout, profile/order actions, chats, and farmer tools require the appropriate account.
 
 ---
 
@@ -29,7 +29,7 @@ AniMo is a responsive Filipino farm-marketplace demo built with HTML, CSS, brows
 
 - **Guest:** opening `http://127.0.0.1:8000` goes straight to AniMo Home. Anyone can browse products, farmers, recipes, meal kits, and the local map. Opening the cart, checkout, profile, chat, or farmer dashboard redirects to the sign-in page first.
 - **Buyer:** browse listings, register with name, username, profile picture, email or Philippine mobile, verify the on-page demo OTP, accept the terms, then sign in.
-- **Farmer:** choose Farmer during registration and submit farm details, a government ID, proof of address, bank proof, and (for groups) DA accreditation. Documents are stored under the private runtime data directory's `farmer-documents/`; an admin must approve the application before the farmer can sign in.
+- **Farmer:** choose Farmer during registration and submit farm details, a government ID, proof of address, bank proof, and (for groups) DA accreditation. Documents are stored in the private database and are only available to admins; an admin must approve the application before the farmer can sign in.
 - **Farmer dashboard:** create product/recipe/meal-kit submissions, edit stock/listings, manage order delivery, and chat. New submissions remain hidden until an admin approves them.
 - **Admin:** review farmer documents and listing submissions, manage catalog records and order delivery, and edit assistant help data.
 - **Profiles:** signed-in users can edit their profile name, upload or remove a profile picture, and see their orders.
@@ -52,9 +52,9 @@ The first server start seeds 25 additional Philippine farmer profiles, 155 produ
 
 ### Requirements
 
-- **Node.js 22.13+** (needs the built-in `node:sqlite` module)
+- **Node.js 22.13+**
 - A modern browser (Chrome, Edge, Firefox, Safari)
-- ✅ No npm packages. Nothing to `npm install`.
+- npm (to install the libSQL client)
 - Optional: a free Google Gemini API key for generated assistant answers (see [AI assistant (Google Gemini)](#ai-assistant-google-gemini)).
 
 ### Start the server
@@ -81,7 +81,13 @@ cp .env.example .env
 
 Open `.env` in your editor and fill in a private admin username, a password of **12+ characters**, and (optionally) your `GEMINI_API_KEY`. See [Environment variables](#environment-variables) for every setting.
 
-**2.** Start the server from the project folder:
+**2.** Install dependencies and start the server from the project folder:
+
+```powershell
+npm install
+```
+
+On macOS or Linux, use the same `npm install` command.
 
 <details open>
 <summary><b>🪟 Windows (PowerShell)</b></summary>
@@ -138,19 +144,23 @@ It always has built-in AniMo catalog/help answers and exact-match Assistant Data
 
 Without a key, or when Gemini fails or is busy, the server still runs and the assistant uses its built-in answers. The chat header then shows `AI offline · set GEMINI_API_KEY` (or `AI busy` when the free usage limit is reached). Guests can use the assistant; each visitor is limited to 8 messages per minute, and messages are capped at 500 characters.
 
-### Host AniMo for remote users (Render)
+### Host AniMo for remote testers (Vercel Hobby + Turso)
 
-The repository includes [`render.yaml`](render.yaml) to deploy AniMo as a public Render web service. A persistent disk stores the SQLite databases, farmer documents, and uploaded images across restarts and deploys. The service runs a single instance because this app uses local SQLite storage.
+Vercel serves `frontend/` as static files and routes `/api/*` to a serverless Node.js function. The function connects to one shared Turso database, so accounts, listings, orders, uploaded images, and farmer documents are shared across devices and networks. Vercel's filesystem is not used for persistent data.
 
-1. Commit and push this repository to GitHub.
-2. In Render, choose **New → Blueprint**, connect the repository, and select the `main` branch.
-3. Set `ANIMO_ADMIN_USERNAME` and `ANIMO_ADMIN_PASSWORD` when prompted. Use a new administrator username and a unique password of at least 12 characters. `GEMINI_API_KEY` is optional.
-4. Deploy the Blueprint. When the deployment is live, open the `onrender.com` URL shown in the Render dashboard and share it with visitors.
-5. To sign in as the administrator, open the private `/control/<random code>` path printed in the service logs, appended to the site's public URL. The path changes whenever the server restarts.
+1. Stop the local AniMo server and make a backup copy of the complete `data/` folder.
+2. Create a **new, empty** Turso database and authentication token. Keep the URL and token private. Do not visit `/api/health` or any API route on the hosted app before migration; the app initializes its schema on first API use.
+3. Copy `.env.example` to `.env` and set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ANIMO_ADMIN_USERNAME`, and `ANIMO_ADMIN_PASSWORD` there. Keep `.env` private and uncommitted. Choose an admin username not used by a customer in the local database; if you use an existing admin username, its existing password remains unchanged.
+4. Run `npm run migrate:turso -- --dry-run`. It reports table and row counts only, checks that referenced static images will be deployed, and does not write to Turso. If the checks look right, run `npm run migrate:turso -- --apply`. The command refuses a non-empty Turso database, copies all three database schemas and records, verifies row counts and foreign keys, and leaves local database files untouched. It also stops rather than silently skipping files in local `uploads/` or `farmer-documents/` folders.
+5. From the repository root, authenticate and link/deploy with the Vercel CLI: `npx vercel login`, then `npx vercel`. This deploys the current working tree; no Git commit is required. [`.vercelignore`](.vercelignore) excludes local databases, uploads, and environment files. Do not open the preview site yet.
+6. In Vercel **Settings → Environment Variables**, set the same Turso URL/token and admin username/password for **Production** and **Preview**. `GEMINI_API_KEY` is optional. Do not put credentials in frontend files or commit them.
+7. Deploy production with `npx vercel --prod`. Then visit `/api/health`; a successful response includes `"ok": true`. The first function initialization adds any newer schema changes and demo seeds. The administrator dashboard is at `/admin/index.html`; its APIs still require an administrator login. Test the same site URL from another device or network and verify updates are shared.
 
-The Blueprint uses a paid Render web service and persistent disk; check Render's current pricing before deploying. Keep the disk attached and back up its mounted data directory. Do not run multiple instances or remove the persistent disk: either can cause lost or inconsistent data.
+Vercel functions run in Singapore (`sin1`). Uploaded images and private farmer documents are stored in Turso. Individual upload requests are limited to about 4.4 MB to stay within Vercel's function request limit. Check Vercel Hobby and Turso Free plan quotas and terms before sharing the site; free-tier limits and eligibility can change.
 
-This makes the current demo reachable over HTTPS, but it does not turn its demo-only workflows into production services: OTP codes are shown on-screen, payment options are labels only, and the platform does not provide production-grade account recovery, email/SMS delivery, payment processing, or marketplace compliance. Review privacy, legal, security, and operational requirements before accepting real users or sensitive information.
+The migration keeps the local databases in place. Keep the backup until you have checked the hosted accounts, orders, listings, and admin access.
+
+This makes the demo reachable over HTTPS, but does not turn demo workflows into production services: OTP codes are shown on-screen, payment options are labels only, and the platform does not provide production-grade account recovery, email/SMS delivery, payment processing, or marketplace compliance. Review privacy, legal, security, and operational requirements before accepting real users or sensitive information.
 
 ### Environment variables
 
@@ -158,8 +168,10 @@ This makes the current demo reachable over HTTPS, but it does not turn its demo-
 |----------|---------|---------|
 | `ANIMO_ADMIN_USERNAME` | (none) | Administrator username (3–32 letters, numbers, `.`, `_`, `-`) |
 | `ANIMO_ADMIN_PASSWORD` | (none) | Administrator password, 12+ characters |
+| `TURSO_DATABASE_URL` | (none) | Optional shared Turso database URL; set with `TURSO_AUTH_TOKEN` |
+| `TURSO_AUTH_TOKEN` | (none) | Optional Turso database token; set with `TURSO_DATABASE_URL` |
 | `PORT` | `8000` | Server port |
-| `ANIMO_DATA_DIR` | Project `data/` folder | Directory for SQLite databases, private farmer documents, and uploaded images |
+| `ANIMO_DATA_DIR` | Project `data/` folder | Local directory for SQLite database files |
 | `HOST` | `127.0.0.1` | Network interface to listen on; use `0.0.0.0` only behind a hosting platform or trusted reverse proxy |
 | `TRUST_PROXY` | `false` | Trust the reverse proxy's `X-Forwarded-Proto` header for HTTPS origin checks |
 | `GEMINI_API_KEY` | (none) | Google Gemini API key for the assistant. Read only by the server |
@@ -188,10 +200,15 @@ More layout screenshots are in [`docs/screenshots/`](docs/screenshots/).
 ```text
 AniMo/
 ├── backend/
-│   └── server.js           # Node.js server: pages, APIs, auth, OTP, maps, assistant, seeding
+│   ├── database.js         # Local SQLite or shared Turso/libSQL clients
+│   └── server.js           # Node.js server and API handlers
+├── api/
+│   └── [...path].js        # Vercel serverless API entry point
+├── scripts/
+│   └── migrate-local-to-turso.js # Explicit, verified import of local database records
 ├── frontend/               # Web root: the only folder the server serves by URL
 │   ├── index.html          # Redirects to AniMo Home
-│   ├── admin/              # Administrator dashboard (served only at the private /control/<code> URL)
+│   ├── admin/              # Administrator dashboard (local private route; /admin/index.html on Vercel)
 │   │   ├── index.html
 │   │   ├── admin.css
 │   │   └── admin.js
@@ -204,10 +221,12 @@ AniMo/
 │       ├── css/            # Global styles, components, navbar, footer
 │       ├── js/             # API client, cart, navigation + assistant, local map, reviews, theme, catalog data
 │       └── assets/         # Logo, icons, and listing/profile photos by category
-├── data/                   # SQLite databases, demo seed data, farmer documents (private, not served)
+├── data/                   # Local SQLite databases and demo seed data
 ├── docs/
 │   └── screenshots/        # Layout screenshots
 ├── development-days/       # Learning snapshots from HTML-only to the connected app
+├── package.json            # Runtime dependency and npm scripts
+├── vercel.json             # Vercel static output, function region, and headers
 ├── .env.example            # Settings template; copy to .env in this folder (.env is ignored by Git)
 └── README.md
 
@@ -226,10 +245,7 @@ The databases are **not tracked in Git**. On first run the server creates three 
 | `listings.sqlite` | Products, farmers, recipes, meal kits, image paths, listing owner and review status, seed settings |
 | `ai.sqlite` | Assistant knowledge entries and cached map search locations |
 
-Also in the runtime data directory:
-
-- `farmer-documents/`: farmer verification files (government ID, proof of address, bank proof, DA accreditation). These stay outside the static asset tree and are only served to the admin.
-- `catalog-image-map.json` and `expanded-demo-data.js`: demo catalog seed data (tracked in Git; the server needs them to start).
+The `uploads` and `farmer_documents` tables store uploaded images and farmer verification files as database blobs. Farmer documents are returned only through the administrator-protected API. `catalog-image-map.json` and `expanded-demo-data.js` are tracked demo seed data used by the server.
 
 Notes:
 
@@ -238,13 +254,13 @@ Notes:
 - **Start fresh** by stopping the server, then deleting `*.sqlite*` from the runtime data folder (all `.sqlite`, `-shm`, and `-wal` files together). The next start creates and seeds new databases. Your accounts, orders, and chats are lost, so back up first if you need them.
 - ⚠️ `data/` contains personal information (orders, contacts, farmer documents). **Keep it private.**
 
-Uploaded catalog/profile images are validated and saved under the runtime data folder's `uploads/` subdirectory; they're served without exposing that directory. Existing local visuals are organized under `frontend\shared\assets\`: brand/profile photos at the root and categorized `icons\`, `marketplace\`, `farmers\`, `recipes\`, and `meal_kits\` folders. The Home map loads Leaflet from unpkg and map data/tiles from OpenStreetMap-compatible services; these are the only required third-party map assets/services.
+Uploaded catalog/profile images are validated and stored in the database; they're served without exposing the database. Existing built-in visuals are organized under `frontend\shared\assets\`: brand/profile photos at the root and categorized `icons\`, `marketplace\`, `farmers\`, `recipes\`, and `meal_kits\` folders. The Home map loads Leaflet from unpkg and map data/tiles from OpenStreetMap-compatible services; these are the only required third-party map assets/services.
 
 ---
 
 ## 🛠️ Admin Dashboard
 
-Start the server with the admin variables set, open the **private administrator sign-in path printed in the terminal** (`/control/<random code>`), and sign in. The old `/admin/` address no longer works. While you are signed in as the administrator, the **Admin dashboard** button in the navbar also opens it.
+Locally, start the server with the admin variables set, open the **private administrator sign-in path printed in the terminal** (`/control/<random code>`), and sign in. On Vercel, open `/admin/index.html`. In either environment, admin APIs require administrator authentication. While signed in as the administrator, the **Admin dashboard** button in the navbar also opens it.
 
 | Tool | What you can do |
 |------|-----------------|
@@ -254,15 +270,15 @@ Start the server with the admin variables set, open the **private administrator 
 | 🧾 Orders | Change order and delivery status |
 | 🤖 Assistant data | Add, edit, enable, or remove the assistant's knowledge entries |
 
-Customer profile pictures are managed by users on their own profile page and saved in the runtime data folder's `uploads/profiles/`.
+Customer profile pictures are managed by users on their own profile page and saved in the database.
 
 ---
 
 ## 🏗️ Tech Stack
 
-- **Backend:** Node.js (built-in HTTP server, `node:sqlite`, `node:crypto`), no npm packages
+- **Backend:** Node.js (built-in HTTP server, `node:crypto`) and `@libsql/client`
 - **Frontend:** HTML, CSS, Vanilla JavaScript
-- **Data Storage:** SQLite (`users.sqlite`, `listings.sqlite`, `ai.sqlite`)
+- **Data Storage:** Local SQLite (`users.sqlite`, `listings.sqlite`, `ai.sqlite`) or shared Turso/libSQL
 - **Auth:** scrypt password hashing, hashed session tokens in `HttpOnly` cookies, local demo OTP
 - **Maps:** Leaflet with OpenStreetMap tiles, Nominatim geocoding, and OSRM routing (no API key)
 - **Assistant:** local knowledge answers, optional [Google Gemini API](https://ai.google.dev/gemini-api/docs) (REST, called with Node's built-in `fetch`)
@@ -274,8 +290,8 @@ Customer profile pictures are managed by users on their own profile page and sav
 - Passwords are **hashed**, not reversibly encrypted, with a random salt per user.
 - Repeated failed sign-ins are temporarily locked out.
 - The admin dashboard is only reachable through a random `/control/<code>` URL that changes on every restart, and only for the administrator account.
-- Farmer verification documents are kept in the runtime data folder's `farmer-documents/` and are only served to the admin.
-- The server binds only to `127.0.0.1` by default. For public hosting, use the included Render Blueprint (which binds to `0.0.0.0` behind Render's HTTPS proxy) and persistent storage.
+- Farmer verification documents are stored as private database blobs and are only served to the admin.
+- The local server binds only to `127.0.0.1` by default. For public hosting, use Vercel with Turso as described above.
 - Do not expose a local development server directly to the internet. Public hosting still needs backups, monitoring, production-grade rate limiting, and a reviewed security setup.
 - Checkout records demo orders and **does not process payments**.
 - The Gemini API key stays on the server: it is read from `.env` (or the terminal), sent only to Google in a request header, and never included in pages, browser scripts, or logs.
@@ -287,12 +303,13 @@ Customer profile pictures are managed by users on their own profile page and sav
 
 | Problem | Fix |
 |---------|-----|
-| `Cannot find module 'node:sqlite'` | Upgrade to Node.js 22.13 or newer |
+| `Cannot find module '@libsql/client'` | Run `npm install` from the repository root |
 | Login or profile pages don't work | Use `http://127.0.0.1:8000`, not a `file://` path |
-| Can't find the admin dashboard | Use the `Private administrator sign-in path` printed in the terminal; `/admin/` is no longer used |
+| Can't find the admin dashboard | Locally use the `Private administrator sign-in path` printed in the terminal; on Vercel use `/admin/index.html` |
 | Admin URL stopped working | It changes on every restart; copy the new one from the terminal |
 | Can't sign in as admin | Set both admin settings in `.env` (or the terminal) before `node backend/server.js`; password must be 12+ characters. If the admin already existed, its original password still applies |
 | Server stops with an admin username error | That username already belongs to a customer account; choose another |
+| Turso connection configuration error | Set both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, or leave both empty |
 | Farmer can't sign in | An admin must approve the farmer application first |
 | Assistant shows `AI offline · set GEMINI_API_KEY` | No key is set. Add `GEMINI_API_KEY` to `.env` and restart (optional; built-in answers still work) |
 | Key is set but the assistant stays offline | The key is invalid or revoked. The terminal shows `Gemini error 400` or `403`; create a new key in Google AI Studio and restart |

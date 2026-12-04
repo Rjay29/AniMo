@@ -1,5 +1,8 @@
 # Local secrets
 .env
+.env.local
+node_modules/
+.vercel/
 
 # Local databases (created and seeded by backend/server.js on first run)
 data/*.sqlite
@@ -16,3 +19,6 @@ frontend/shared/assets/*/upload-*
 
 # Accidentally nested copy of the repository
 /AniMo/
+
+.vercel
+.env*
