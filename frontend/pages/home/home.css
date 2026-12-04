@@ -128,15 +128,23 @@
 .home-section { padding: var(--home-section-gap) 0 0; background: none; }
 main > .home-section:last-child { padding-bottom: clamp(3rem, 6vw, 4.5rem); }
 .bulletin-title {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
   margin: 0 0 clamp(8px, 2vw, 16px);
   padding-bottom: clamp(18px, 3vw, 26px);
   border-bottom: 1px solid rgba(38, 52, 45, 0.14);
+  color: var(--dark-green);
+  text-align: left;
+}
+.bulletin-title .eyebrow { margin-bottom: 0; }
+.bulletin-title h2 {
+  margin: 0;
   color: var(--dark-green);
   font-family: Georgia, "Times New Roman", serif;
   font-size: clamp(1.9rem, 4vw, 2.6rem);
   font-weight: 600;
   letter-spacing: -0.03em;
-  text-align: center;
 }
 .board-block { margin-top: var(--home-section-gap); }
 /* One header format for every home section: serif title, muted subtitle, button on the right. */
@@ -220,6 +228,7 @@ main > .home-section:last-child { padding-bottom: clamp(3rem, 6vw, 4.5rem); }
 }
 
 :root[data-theme="dark"] .bulletin-title { border-bottom-color: var(--border); }
+:root[data-theme="dark"] .bulletin-title h2 { color: var(--dark); }
 :root[data-theme="dark"] .home-section-heading h2,
 :root[data-theme="dark"] .home-section-heading h3 { color: var(--dark); }
 :root[data-theme="dark"] .home-section-heading p { color: var(--muted); }

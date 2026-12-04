@@ -13,18 +13,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   let featuredProducts = [];
   try {
     const response = await fetch('/api/featured');
-    if (response.ok) {
-      const featured = await response.json();
-      featuredProducts = featured.products;
-      document.getElementById('featured-listing-count').textContent = String(featured.count);
-      document.getElementById('featured-description').textContent = featured.count
-        ? 'Listings with at least 10 order records are shown; ties at fifth place are included.'
-        : 'No listing has reached the 10-order-record threshold yet.';
-      document.getElementById('seasonal-title').textContent = `Featured listings: ${featured.count}`;
-    }
+    if (!response.ok) throw new Error(`Featured products request failed (${response.status}).`);
+    const featured = await response.json();
+    featuredProducts = featured.products;
+    document.getElementById('featured-listing-count').textContent = String(featured.count);
+    document.getElementById('featured-description').textContent = featured.count
+      ? 'Fresh picks from local growers, selected for the week.'
+      : 'New picks will appear here as more growers share their produce.';
+    document.getElementById('seasonal-title').textContent = featured.count
+      ? `Seasonal picks: Top ${featured.count} ingredients this week`
+      : 'Seasonal picks from local growers';
   } catch (error) {
     document.getElementById('featured-listing-count').textContent = '0';
-    document.getElementById('featured-description').textContent = 'Featured listings could not be loaded.';
+    document.getElementById('featured-description').textContent = 'This week’s picks could not be loaded. Please try again later.';
+    document.getElementById('seasonal-title').textContent = 'Seasonal picks from local growers';
   }
 
   // Featured listings

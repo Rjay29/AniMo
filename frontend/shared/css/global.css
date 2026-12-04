@@ -262,16 +262,6 @@ main { flex: 1; }
   border-top: 1px solid var(--border);
   font-size: .9rem;
 }
-.site-data-notice {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 8px 20px;
-  color: var(--muted);
-  border-bottom: 1px solid rgba(100, 110, 97, 0.2);
-  font-size: .82rem;
-  line-height: 1.45;
-  text-align: center;
-}
 :root[data-theme="dark"] .policy-document a,
 :root[data-theme="dark"] .cookie-consent-banner a,
 :root[data-theme="dark"] .site-policy-links a { color: var(--green); }
@@ -279,7 +269,6 @@ main { flex: 1; }
 @media (max-width: 640px) {
   .cookie-consent-banner { right: 10px; bottom: 10px; align-items: stretch; flex-direction: column; width: calc(100% - 20px); }
   .cookie-consent-banner .btn { width: 100%; }
-  .site-data-notice { padding: 7px 14px; font-size: .78rem; }
 }
 
 .section-heading {

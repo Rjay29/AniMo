@@ -13,20 +13,7 @@
     return link;
   }
 
-  function addPrototypeNotice() {
-    const existing = document.querySelector('.site-data-notice');
-    const notice = document.createElement('aside');
-    notice.className = 'site-data-notice';
-    notice.setAttribute('role', 'note');
-    notice.textContent = 'Prototype only: listings, seller details, prices, locations, and activity may be sample or unverified. Orders are records only—AniMo does not process payments or arrange delivery.';
-    if (existing) existing.replaceWith(notice);
-    const main = document.querySelector('.auth-main') || document.querySelector('main');
-    if (main?.parentNode) main.parentNode.insertBefore(notice, main);
-    else document.body.insertBefore(notice, document.body.firstChild);
-  }
-
   function addPolicyLinks() {
-    addPrototypeNotice();
     const footer = document.querySelector('.site-footer');
     if (footer) {
       const grid = footer.querySelector('.footer-grid');

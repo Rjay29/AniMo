@@ -7,14 +7,22 @@ function renderStars(rating, size = '') {
   return `<span class="rating-stars${size ? ` rating-stars-${size}` : ''}" role="img" aria-label="Rated ${value.toFixed(1)} out of 5" style="--rating: ${filled}%"></span>`;
 }
 
-// A listing's rating from real buyer reviews, or "No reviews yet" when it has none.
+// A listing's rating from saved reviews; demo ratings are marked separately.
 function renderRating(item, { showCount = false } = {}) {
   const count = Number(item?.reviewCount) || 0;
   if (!count || !Number(item.rating)) return '<span class="rating-none">No reviews yet</span>';
+  const demoCount = Math.min(count, Math.max(0, Number(item.demoReviewCount) || 0));
+  const realCount = count - demoCount;
+  const detail = demoCount === count
+    ? `${count} sample rating${count === 1 ? '' : 's'}`
+    : demoCount
+      ? `${realCount} review${realCount === 1 ? '' : 's'} + ${demoCount} sample`
+      : `${count} review${count === 1 ? '' : 's'}`;
   const summary = showCount
-    ? ` <span class="rating-value">${Number(item.rating).toFixed(1)} · ${count} review${count === 1 ? '' : 's'}</span>`
+    ? ` <span class="rating-value">${Number(item.rating).toFixed(1)} · ${detail}</span>`
     : '';
-  return `<span class="rating-summary">${renderStars(item.rating)}${summary}</span>`;
+  const sampleLabel = demoCount && !showCount ? '<span class="rating-sample-label">Sample</span>' : '';
+  return `<span class="rating-summary">${renderStars(item.rating)}${summary}${sampleLabel}</span>`;
 }
 
 // Title Formatting

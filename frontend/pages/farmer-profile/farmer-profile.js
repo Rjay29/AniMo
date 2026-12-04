@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const id = params.get('id') || 'timpla';
   const farmer = window.aniMoData.farmers.find((entry) => entry.id === id) || window.aniMoData.farmers[0];
   const ui = window.aniMoUtilities;
+  const farmerType = farmer.type === 'Sample seller' ? '' : farmer.type;
 
   if (!container) return;
 
@@ -19,7 +20,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       <div class="detail-meta">
         <span class="badge">${ui.escapeHTML(farmer.location)}</span>
         <span class="badge">${ui.renderRating(farmer, { showCount: true })}</span>
-        <span class="badge">${ui.escapeHTML(farmer.type)}</span>
+        ${farmerType ? `<span class="badge">${ui.escapeHTML(farmerType)}</span>` : ''}
       </div>
       <p>${ui.escapeHTML(farmer.story)}</p>
       <div class="detail-meta">

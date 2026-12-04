@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node backend/server.js",
     "test": "node --test",
-    "migrate:turso": "node scripts/migrate-local-to-turso.js"
+    "migrate:turso": "node scripts/migrate-local-to-turso.js",
+    "seed:demo-reviews": "node backend/seed-demo-reviews.js"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15"

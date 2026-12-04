@@ -10,7 +10,7 @@ window.aniMoData = {
       unit: 'bundle',
       farm: 'Timpla Community Farm',
       location: 'Lucena, Quezon',
-      description: 'Illustrative okra listing. Confirm product details with the seller.',
+      description: 'Fresh green pods for stir-fries, soups, and homestyle stews.',
       tags: ['Vegetable'],
       stock: 18,
       deliveryAvailable: true,
@@ -24,7 +24,7 @@ window.aniMoData = {
       unit: 'jar',
       farm: 'Arawan Valley Growers',
       location: 'Bacolod, Negros',
-      description: 'Illustrative coconut sugar listing. Confirm product details with the seller.',
+      description: 'A deep, mellow sweetness for coffee, breakfast, and baking.',
       tags: ['Coconut', 'Pantry'],
       stock: 12,
       deliveryAvailable: true,
@@ -52,7 +52,7 @@ window.aniMoData = {
       unit: 'sack',
       farm: 'Bayanihan Rice Collective',
       location: 'Nueva Ecija',
-      description: 'Illustrative native rice listing. Confirm product details with the seller.',
+      description: 'A pantry staple to pair with everyday meals and family favorites.',
       tags: ['Rice'],
       stock: 30,
       deliveryAvailable: false,
@@ -66,7 +66,7 @@ window.aniMoData = {
       unit: 'bundle',
       farm: 'Sibol sa Hapon',
       location: 'Cebu',
-      description: 'Illustrative malunggay leaves listing. Confirm product details with the seller.',
+      description: 'Tender leafy greens for soups, sautés, and nourishing home cooking.',
       tags: ['Leafy Green'],
       stock: 20,
       deliveryAvailable: true,
@@ -80,7 +80,7 @@ window.aniMoData = {
       unit: 'pack',
       farm: 'Bicol Harvest Co-op',
       location: 'Legazpi, Albay',
-      description: 'Illustrative chili pepper listing. Confirm origin and product details with the seller.',
+      description: 'Small, fiery peppers for adding a bright kick to savory dishes.',
       tags: ['Hot', 'Spicy'],
       stock: 14,
       deliveryAvailable: false,
@@ -96,7 +96,7 @@ window.aniMoData = {
       type: 'Sample seller',
       location: 'Lucena, Quezon',
       specialty: 'Vegetables and herbs',
-      story: 'Illustrative seller profile. Details are not independently verified.'
+      story: 'A community farm focused on vegetables and herbs for everyday cooking.'
     },
     {
       id: 'arawan',
@@ -104,7 +104,7 @@ window.aniMoData = {
       type: 'Sample seller',
       location: 'Bacolod, Negros',
       specialty: 'Sweeteners and pantry goods',
-      story: 'Illustrative seller profile. Details are not independently verified.'
+      story: 'A grower collective sharing sweeteners and pantry favorites.'
     },
     {
       id: 'kusina',
@@ -112,7 +112,7 @@ window.aniMoData = {
       type: 'Sample seller',
       location: 'Cagayan de Oro',
       specialty: 'Root crops and snacks',
-      story: 'Illustrative seller profile. Details are not independently verified.',
+      story: 'A local grower bringing root crops and snacks to the table.',
     }
   ],
 
@@ -217,7 +217,7 @@ window.aniMoData = {
       name: 'Adobo Essentials',
       price: 390,
       productIds: ['okra', 'native-rice', 'siling-labuyo'],
-      description: 'A sample meal-kit listing with rice and vegetables. Confirm its contents with the seller.'
+      description: 'Rice and vegetables for a simple, satisfying meal.'
     },
     {
       id: 'vegetable-bowl-kit',
@@ -231,14 +231,14 @@ window.aniMoData = {
       name: 'Merienda Kit',
       price: 195,
       productIds: ['cassava', 'siling-labuyo'],
-      description: 'A sample meal-kit listing. Confirm included items and availability with the seller.'
+      description: 'A savory snack pairing built around cassava and chili.'
     },
     {
       id: 'coconut-breakfast-kit',
       name: 'Coconut Breakfast Kit',
       price: 240,
       productIds: ['coconut', 'native-rice'],
-      description: 'A sample meal-kit listing with coconut sugar and rice.'
+      description: 'A comforting breakfast pairing with rice and coconut sweetness.'
     }
   ],
 

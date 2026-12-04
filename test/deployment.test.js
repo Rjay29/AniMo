@@ -202,7 +202,15 @@ test('public site, buyer account, uploads, orders, reviews, and admin catalog', 
   assert.equal(review.response.status, 201);
   const reviews = await request('/api/reviews?listingId=okra', 'GET', undefined, buyerCookie);
   assert.ok(reviews.data.count >= 1);
+  assert.equal(reviews.data.realCount, 1);
+  assert.equal(reviews.data.demoCount, 0);
+  assert.equal(reviews.data.reviews[0].isDemo, false);
   assert.equal(reviews.data.canReview, true);
+
+  const reviewedCatalog = await request('/api/catalog');
+  const reviewedProduct = reviewedCatalog.data.products.find((product) => product.id === 'okra');
+  assert.equal(reviewedProduct.realReviewCount, 1);
+  assert.equal(reviewedProduct.demoReviewCount, 0);
 
   const listing = await request('/api/admin/listings', 'POST', {
     type: 'products',

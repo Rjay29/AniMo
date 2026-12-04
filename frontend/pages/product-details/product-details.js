@@ -81,7 +81,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div class="review-summary-score">${result.rating.toFixed(1)}</div>
         <div>
           <div class="review-summary-stars">${ui.renderStars(result.rating, 'lg')}</div>
-          <p class="review-summary-meta">${result.count} rating${result.count === 1 ? '' : 's'} · ${result.orderCount} placed order${result.orderCount === 1 ? '' : 's'}</p>
+          <p class="review-summary-meta">${result.realCount
+            ? `${result.realCount} customer rating${result.realCount === 1 ? '' : 's'}${result.demoCount ? ` · ${result.demoCount} sample rating${result.demoCount === 1 ? '' : 's'} · not customer feedback` : ` · ${result.orderCount} placed order${result.orderCount === 1 ? '' : 's'}`}`
+            : `${result.demoCount} sample rating${result.demoCount === 1 ? '' : 's'} · not customer feedback`}</p>
         </div>
       </div>`;
     reviews.innerHTML = result.reviews.length ? result.reviews.map((review) => `
@@ -89,7 +91,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div class="product-review-head">
           <div>
             <strong class="product-review-name">${ui.escapeHTML(review.displayName)}</strong>
-            <div class="product-review-meta">Order marked complete in AniMo · ${ui.escapeHTML(review.created_at)}</div>
+            <div class="product-review-meta">${review.isDemo ? 'Sample content · not customer feedback' : `Order marked complete in AniMo · ${ui.escapeHTML(review.created_at)}`}</div>
           </div>
           <div class="product-review-rating">${ui.renderStars(review.rating)}<span>${review.rating}/5</span></div>
         </div>
