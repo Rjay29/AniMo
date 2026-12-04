@@ -15,15 +15,17 @@ before(async () => {
   dataDirectory = await mkdtemp(path.join(os.tmpdir(), 'animo-deployment-test-'));
   const port = 18000 + Math.floor(Math.random() * 20000);
   baseUrl = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['-r', path.resolve(__dirname, '..', 'test-support', 'mock-resend.js'), 'backend/server.js'], {
+  server = spawn(process.execPath, ['-r', path.resolve(__dirname, '..', 'test-support', 'mock-firebase.js'), 'backend/server.js'], {
     cwd: path.resolve(__dirname, '..'),
     env: {
       ...process.env,
       ANIMO_DATA_DIR: dataDirectory,
       ANIMO_ADMIN_USERNAME: 'testadmin',
       ANIMO_ADMIN_PASSWORD: 'local-only-test-password-123',
-      RESEND_API_KEY: 'test-resend-key',
-      RESEND_FROM_EMAIL: 'test@example.test',
+      FIREBASE_API_KEY: 'test-firebase-api-key',
+      FIREBASE_AUTH_DOMAIN: 'test-firebase-project.firebaseapp.com',
+      FIREBASE_PROJECT_ID: 'test-firebase-project',
+      FIREBASE_APP_ID: '1:1234567890:web:test',
       NODE_ENV: 'test',
       TURSO_DATABASE_URL: '',
       TURSO_AUTH_TOKEN: '',
@@ -76,21 +78,36 @@ async function request(url, method = 'GET', body, cookie) {
 }
 
 async function verifyContact(contact) {
-  const outputStart = output.length;
   const sent = await request('/api/auth/otp/send', 'POST', {
     contact,
     privacyNoticeAccepted: true,
     privacyNoticeVersion: '2026-12-04'
   });
   assert.equal(sent.response.status, 200);
-  const code = output.slice(outputStart).match(/TEST_EMAIL_OTP:(\d{6})/)?.[1];
-  assert.ok(code, 'The test email provider should capture the delivered OTP.');
   const verified = await request('/api/auth/otp/verify', 'POST', {
     challengeId: sent.data.challengeId,
-    code
+    firebaseIdToken: createFirebaseIdToken(sent.data.contact)
   });
   assert.equal(verified.response.status, 200);
   return sent.data.challengeId;
+}
+
+function createFirebaseIdToken(contact, { emailVerified = true, provider = 'password' } = {}) {
+  const claims = {
+    aud: 'test-firebase-project',
+    iss: 'https://securetoken.google.com/test-firebase-project',
+    sub: `test-user-${Buffer.from(contact).toString('hex').slice(0, 20)}`,
+    auth_time: Math.floor(Date.now() / 1000),
+    firebase: { sign_in_provider: provider }
+  };
+  if (contact.includes('@')) {
+    claims.email = contact.toLowerCase();
+    claims.email_verified = emailVerified;
+  } else {
+    const compact = contact.replace(/[\s()-]/g, '');
+    claims.phone_number = compact.startsWith('09') ? `+63${compact.slice(1)}` : compact;
+  }
+  return `test.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`;
 }
 
 async function loginAsAdmin() {
@@ -124,6 +141,10 @@ test('public site, buyer account, uploads, orders, reviews, and admin catalog', 
   const catalog = await request('/api/catalog');
   assert.equal(catalog.response.status, 200);
   assert.ok(catalog.data.products.length >= 100);
+
+  const firebaseConfig = await request('/api/auth/firebase-config');
+  assert.equal(firebaseConfig.response.status, 200);
+  assert.equal(firebaseConfig.data.firebaseConfig.projectId, 'test-firebase-project');
 
   const contact = `buyer-${Date.now()}@example.test`;
   const challengeId = await verifyContact(contact);
@@ -227,6 +248,53 @@ test('farmer applications store profile details without collecting verification 
       specialty: 'Vegetables',
       story: 'A test farm.'
     }
+  });
+
+  test('email challenges require a fresh, verified Firebase email identity', async () => {
+    const contact = `email-link-${Date.now()}@example.test`;
+    const sent = await request('/api/auth/otp/send', 'POST', {
+      contact,
+      privacyNoticeAccepted: true,
+      privacyNoticeVersion: '2026-12-04'
+    });
+    assert.equal(sent.response.status, 200);
+    assert.equal(sent.data.channel, 'email');
+    assert.equal(sent.data.firebaseConfig.projectId, 'test-firebase-project');
+
+    const unverified = await request('/api/auth/otp/verify', 'POST', {
+      challengeId: sent.data.challengeId,
+      firebaseIdToken: createFirebaseIdToken(contact, { emailVerified: false })
+    });
+    assert.equal(unverified.response.status, 400);
+
+    const wrongEmail = await request('/api/auth/otp/verify', 'POST', {
+      challengeId: sent.data.challengeId,
+      firebaseIdToken: createFirebaseIdToken(`other-${contact}`)
+    });
+    assert.equal(wrongEmail.response.status, 400);
+
+    const verified = await request('/api/auth/otp/verify', 'POST', {
+      challengeId: sent.data.challengeId,
+      firebaseIdToken: createFirebaseIdToken(contact)
+    });
+    assert.equal(verified.response.status, 200);
+    assert.equal(verified.data.contact, contact);
+  });
+
+  test('phone challenges still require a Firebase-verified phone identity', async () => {
+    const sent = await request('/api/auth/otp/send', 'POST', {
+      contact: '09171234567',
+      privacyNoticeAccepted: true,
+      privacyNoticeVersion: '2026-12-04'
+    });
+    assert.equal(sent.response.status, 200);
+    assert.equal(sent.data.channel, 'phone');
+    const verified = await request('/api/auth/otp/verify', 'POST', {
+      challengeId: sent.data.challengeId,
+      firebaseIdToken: createFirebaseIdToken(sent.data.contact, { provider: 'phone' })
+    });
+    assert.equal(verified.response.status, 200);
+    assert.equal(verified.data.contact, '+639171234567');
   });
   assert.equal(farmer.response.status, 202);
 

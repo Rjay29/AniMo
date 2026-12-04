@@ -7,12 +7,19 @@ document.addEventListener('DOMContentLoaded', () => {
   const farmerFields = document.getElementById('farmerFields');
   const otpCode = document.getElementById('otpCode');
   const otpStatus = document.getElementById('otpStatus');
+  const contactInput = document.getElementById('contact');
+  const sendOtpButton = document.getElementById('sendOtpButton');
+  const verifyOtpButton = document.getElementById('verifyOtpButton');
+  const emailForSignInKey = 'aniMoEmailForSignIn';
+  const challengeForSignInKey = 'aniMoOtpChallengeId';
   let challengeId = '';
   let verifiedContact = '';
   let phoneConfirmation = null;
   let firebaseAuth = null;
   let firebaseAuthSdk = null;
   let recaptchaVerifier = null;
+  let pendingEmailLink = '';
+  let pendingFirebaseIdToken = '';
 
   // Form Mode
   document.querySelectorAll('[data-account-type]').forEach((choice) => {
@@ -32,7 +39,23 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
   // Verification State
-  document.getElementById('contact').addEventListener('input', () => {
+  function updateVerificationLabels() {
+    const contact = contactInput.value.trim();
+    sendOtpButton.textContent = !contact
+      ? 'Send verification'
+      : contact.includes('@')
+        ? 'Send verification link'
+        : 'Send SMS code';
+  }
+
+  contactInput.addEventListener('input', () => {
+    updateVerificationLabels();
+    if (pendingEmailLink) return;
+    const savedEmail = localStorage.getItem(emailForSignInKey);
+    if (savedEmail && contactInput.value.trim().toLowerCase() !== savedEmail) {
+      localStorage.removeItem(emailForSignInKey);
+      localStorage.removeItem(challengeForSignInKey);
+    }
     challengeId = '';
     verifiedContact = '';
     phoneConfirmation = null;
@@ -41,8 +64,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('recaptchaContainer').hidden = true;
     otpStatus.textContent = '';
   });
+  updateVerificationLabels();
 
-  async function getFirebasePhoneAuth(config) {
+  async function getFirebaseAuth(config) {
     if (!firebaseAuthSdk) {
       const [appSdk, authSdk] = await Promise.all([
         import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
@@ -57,12 +81,47 @@ document.addEventListener('DOMContentLoaded', () => {
     return firebaseAuth;
   }
 
+  async function getFirebaseConfig() {
+    const result = await window.aniMoApi('/api/auth/firebase-config');
+    return result.firebaseConfig;
+  }
+
+  function getChallengeIdFromEmailLink(url) {
+    const linkUrl = new URL(url);
+    const directId = linkUrl.searchParams.get('challengeId');
+    if (directId) return directId;
+    const continueUrl = linkUrl.searchParams.get('continueUrl');
+    if (!continueUrl) return '';
+    return new URL(continueUrl).searchParams.get('challengeId') || '';
+  }
+
+  async function initializeEmailLink() {
+    const emailLinkUrl = window.location.href;
+    if (!new URL(emailLinkUrl).searchParams.has('oobCode')) return;
+    const auth = await getFirebaseAuth(await getFirebaseConfig());
+    if (!firebaseAuthSdk.isSignInWithEmailLink(auth, emailLinkUrl)) return;
+    pendingEmailLink = emailLinkUrl;
+    challengeId = getChallengeIdFromEmailLink(emailLinkUrl)
+      || localStorage.getItem(challengeForSignInKey)
+      || '';
+    if (!challengeId) throw new Error('This verification link is missing its registration request. Start again from the registration page.');
+    const savedEmail = localStorage.getItem(emailForSignInKey);
+    if (savedEmail) contactInput.value = savedEmail;
+    otpCode.hidden = true;
+    verifyOtpButton.hidden = false;
+    verifyOtpButton.textContent = 'Complete email verification';
+    otpStatus.textContent = savedEmail
+      ? 'Email verification link recognized. Continue to verify your address.'
+      : 'Enter the email address that received this link, then complete verification.';
+  }
+
   // One Time Code Request
-  const sendOtpButton = document.getElementById('sendOtpButton');
   sendOtpButton.addEventListener('click', async () => {
-    const contact = document.getElementById('contact').value.trim();
+    const contact = contactInput.value.trim();
     otpStatus.classList.remove('error');
-    otpStatus.textContent = 'Requesting a verification code…';
+    otpStatus.textContent = contact.includes('@')
+      ? 'Requesting a verification link…'
+      : 'Requesting a verification code…';
     if (!form.elements.privacyNoticeAccepted.checked) {
       otpStatus.textContent = 'Read and accept the Privacy Notice before requesting verification.';
       otpStatus.classList.add('error');
@@ -78,7 +137,7 @@ document.addEventListener('DOMContentLoaded', () => {
           privacyNoticeVersion: '2026-12-04'
         })
       });
-      if (document.getElementById('contact').value.trim() !== contact) {
+      if (contactInput.value.trim() !== contact) {
         otpStatus.textContent = 'The contact changed while the request was in progress. Request a new code.';
         otpStatus.classList.add('error');
         return;
@@ -86,26 +145,40 @@ document.addEventListener('DOMContentLoaded', () => {
       challengeId = result.challengeId;
       verifiedContact = '';
       phoneConfirmation = null;
+      pendingEmailLink = '';
       let successMessage = result.notice;
-      if (result.channel === 'phone') {
+      if (result.channel === 'email') {
+        const auth = await getFirebaseAuth(result.firebaseConfig);
+        const actionCodeSettings = {
+          url: new URL(`/pages/register/register.html?challengeId=${encodeURIComponent(challengeId)}`, window.location.origin).toString(),
+          handleCodeInApp: true
+        };
+        await firebaseAuthSdk.sendSignInLinkToEmail(auth, result.contact, actionCodeSettings);
+        localStorage.setItem(emailForSignInKey, result.contact);
+        localStorage.setItem(challengeForSignInKey, challengeId);
+        otpCode.hidden = true;
+        verifyOtpButton.hidden = true;
+      } else if (result.channel === 'phone') {
         const container = document.getElementById('recaptchaContainer');
         container.hidden = false;
-        const auth = await getFirebasePhoneAuth(result.firebaseConfig);
+        const auth = await getFirebaseAuth(result.firebaseConfig);
         if (recaptchaVerifier) recaptchaVerifier.clear();
         recaptchaVerifier = new firebaseAuthSdk.RecaptchaVerifier(auth, 'recaptchaContainer', { size: 'normal' });
         phoneConfirmation = await firebaseAuthSdk.signInWithPhoneNumber(auth, result.contact, recaptchaVerifier);
         successMessage = 'Firebase sent a verification code. Enter it below.';
+        localStorage.removeItem(emailForSignInKey);
+        localStorage.removeItem(challengeForSignInKey);
+        otpCode.hidden = false;
+        verifyOtpButton.hidden = false;
       }
-      otpCode.hidden = false;
-      document.getElementById('verifyOtpButton').hidden = false;
       otpStatus.textContent = successMessage;
     } catch (error) {
       const firebaseError = error.code === 'auth/invalid-phone-number'
         ? 'Enter a valid Philippine mobile number.'
         : error.code === 'auth/too-many-requests'
-          ? 'Firebase temporarily blocked SMS requests. Try again later.'
+          ? 'Firebase temporarily blocked verification requests. Try again later.'
           : error.code?.startsWith('auth/')
-            ? 'Firebase could not send the SMS. Check the Firebase phone-auth configuration and try again.'
+            ? 'Firebase could not send the verification. Check the Firebase Authentication configuration and try again.'
             : error.message || 'Could not start contact verification.';
       otpStatus.textContent = firebaseError;
       otpStatus.classList.add('error');
@@ -115,31 +188,52 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // One Time Code Verification
-  const verifyOtpButton = document.getElementById('verifyOtpButton');
   verifyOtpButton.addEventListener('click', async () => {
     verifyOtpButton.disabled = true;
     otpStatus.classList.remove('error');
     try {
-      let verificationBody = { challengeId, code: document.getElementById('otpValue').value.trim() };
-      if (phoneConfirmation) {
-        const credential = await phoneConfirmation.confirm(verificationBody.code);
+      let verificationBody;
+      if (pendingEmailLink) {
+        const email = contactInput.value.trim() || localStorage.getItem(emailForSignInKey) || '';
+        if (!email) throw new Error('Enter the email address that received this link.');
+        if (!pendingFirebaseIdToken) {
+          const auth = await getFirebaseAuth(await getFirebaseConfig());
+          const credential = await firebaseAuthSdk.signInWithEmailLink(auth, email, pendingEmailLink);
+          pendingFirebaseIdToken = await credential.user.getIdToken();
+          await firebaseAuthSdk.signOut(auth);
+        }
+        verificationBody = { challengeId, firebaseIdToken: pendingFirebaseIdToken };
+      } else if (phoneConfirmation) {
+        const code = document.getElementById('otpValue').value.trim();
+        const credential = await phoneConfirmation.confirm(code);
         const firebaseIdToken = await credential.user.getIdToken();
         await firebaseAuthSdk.signOut(firebaseAuth);
         verificationBody = { challengeId, firebaseIdToken };
+      } else {
+        throw new Error('Request an email link or SMS code before verifying.');
       }
       const result = await window.aniMoApi('/api/auth/otp/verify', {
         method: 'POST',
         body: JSON.stringify(verificationBody)
       });
       verifiedContact = result.contact;
+      if (pendingEmailLink) {
+        localStorage.removeItem(emailForSignInKey);
+        localStorage.removeItem(challengeForSignInKey);
+        pendingEmailLink = '';
+        pendingFirebaseIdToken = '';
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
       otpStatus.textContent = `Verified ${result.contact}.`;
     } catch (error) {
       const firebaseError = error.code === 'auth/invalid-verification-code'
         ? 'The SMS verification code is incorrect.'
         : error.code === 'auth/code-expired'
           ? 'The SMS verification code expired. Request a new one.'
+          : error.code === 'auth/expired-action-code' || error.code === 'auth/invalid-action-code'
+            ? 'This email verification link expired or was already used. Request a new link.'
           : error.code?.startsWith('auth/')
-            ? 'Firebase could not verify this SMS code. Check it and try again.'
+            ? 'Firebase could not verify this contact. Check the details and try again.'
             : error.message || 'Could not verify this code.';
       otpStatus.textContent = firebaseError;
       otpStatus.classList.add('error');
@@ -233,5 +327,10 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       submit.disabled = false;
     }
+  });
+
+  initializeEmailLink().catch((error) => {
+    otpStatus.textContent = error.message || 'Could not open this email verification link.';
+    otpStatus.classList.add('error');
   });
 });

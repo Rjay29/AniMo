@@ -28,15 +28,15 @@ AniMo is a responsive Filipino marketplace prototype built with HTML, CSS, brows
 ## Accounts and demo flows
 
 - **Guest:** opening `http://127.0.0.1:8000` goes straight to AniMo Home. Anyone can browse products, farmers, recipes, meal kits, and the local map. Opening the cart, checkout, profile, chat, or farmer dashboard redirects to the sign-in page first.
-- **Buyer:** browse listings, register with name and username, optionally add a profile picture, verify an email or Philippine mobile OTP, accept the Terms, and consent to the Privacy Notice before the contact is sent for verification.
+- **Buyer:** browse listings, register with name and username, optionally add a profile picture, verify an email link or Philippine mobile OTP, accept the Terms, and consent to the Privacy Notice before the contact is sent for verification.
 - **Farmer:** submit a seller name, location, specialty, optional profile and self-declared applicant type. An administrator reviews the profile before the account can sign in. The current registration no longer collects government ID, home-address proof, bank proof, or accreditation documents.
 - **Farmer dashboard:** create product/recipe/meal-kit submissions, edit stock/listings, mark order records complete, and chat. New submissions remain hidden until an admin approves them.
 - **Admin:** review seller profiles and listing submissions, manage catalog records and order status, and edit assistant help data. Profile approval does not independently verify identity or credentials.
 - **Profiles:** signed-in users can edit their profile name, upload or remove a profile picture, and see their orders.
 
-Email OTPs are sent through Resend; SMS OTPs are sent and verified through Firebase Authentication with Google's anti-abuse challenge. Both require provider configuration described below; no code is shown in the browser. Firebase phone sign-in creates or uses a Firebase Authentication account that may remain even if AniMo registration is not completed. Order statuses, reviews, and order counts are app records, not independent proof of a real transaction or delivery.
+Email verification links and SMS codes are sent and verified through Firebase Authentication; phone verification also uses Google's anti-abuse challenge. Both require Firebase configuration described below. Firebase email-link or phone sign-in creates or uses a Firebase Authentication account that may remain even if AniMo registration is not completed. Order statuses, reviews, and order counts are app records, not independent proof of a real transaction or delivery.
 
-Readable [Terms and Conditions, Privacy Notice, and Cookie Policy](http://127.0.0.1:8000/pages/legal/legal.html) are available from the site footer and registration form. Registration requires explicit Privacy Notice consent before sending a contact for OTP and separate Terms acceptance before account creation. Checkout asks for consent before an order or saved address is stored. The site uses only its necessary seven-day login cookie; it has no analytics or advertising cookies. The policy notes that this project has no identified legal operator or public privacy contact; those details and legal review are required before public launch.
+Readable [Terms and Conditions, Privacy Notice, and Cookie Policy](http://127.0.0.1:8000/pages/legal/legal.html) are available from the site footer and registration form. Registration requires explicit Privacy Notice consent before sending a contact for verification and separate Terms acceptance before account creation. Checkout asks for consent before an order or saved address is stored. The site uses only its necessary seven-day login cookie; it has no analytics or advertising cookies. The policy notes that this project has no identified legal operator or public privacy contact; those details and legal review are required before public launch.
 
 The first server start seeds 25 sample seller profiles, 155 sample product listings, 20 recipes, 15 meal kits, and AniMo assistant FAQ records. The `jev`/`austin` sample chat is associated with order records when those demo accounts and records are present. Seeding is idempotent.
 
@@ -82,7 +82,7 @@ cp .env.example .env
 
 </details>
 
-Open `.env` in your editor and fill in a private admin username and a password of **12+ characters**. Add the Resend and Firebase values below to enable real OTP delivery. `GEMINI_API_KEY` remains optional. See [Environment variables](#environment-variables) for every setting.
+Open `.env` in your editor and fill in a private admin username and a password of **12+ characters**. Add the Firebase values below to enable email-link and phone verification. `GEMINI_API_KEY` remains optional. See [Environment variables](#environment-variables) for every setting.
 
 **2.** Install dependencies and start the server from the project folder:
 
@@ -153,26 +153,26 @@ Vercel serves `frontend/` as static files and routes `/api/*` to a serverless No
 
 1. Stop the local AniMo server and make a backup copy of the complete `data/` folder.
 2. Create a **new, empty** Turso database and authentication token. Keep the URL and token private. Do not visit `/api/health` or any API route on the hosted app before migration; the app initializes its schema on first API use.
-3. Copy `.env.example` to `.env` and set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ANIMO_ADMIN_USERNAME`, and `ANIMO_ADMIN_PASSWORD` there. Add the Resend and Firebase values too if registration should support OTP on the hosted site. Keep `.env` private and uncommitted. Choose an admin username not used by a customer in the local database; if you use an existing admin username, its existing password remains unchanged.
+3. Copy `.env.example` to `.env` and set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ANIMO_ADMIN_USERNAME`, and `ANIMO_ADMIN_PASSWORD` there. Add the Firebase values too if registration should support verification on the hosted site. Keep `.env` private and uncommitted. Choose an admin username not used by a customer in the local database; if you use an existing admin username, its existing password remains unchanged.
 4. Run `npm run migrate:turso -- --dry-run`. It reports table and row counts only, checks that referenced static images will be deployed, and does not write to Turso. If the checks look right, run `npm run migrate:turso -- --apply`. The command refuses a non-empty Turso database, copies all three database schemas and records, verifies row counts and foreign keys, and leaves local database files untouched. It also stops rather than silently skipping files in local `uploads/` or `farmer-documents/` folders.
 5. From the repository root, authenticate and link/deploy with the Vercel CLI: `npx vercel login`, then `npx vercel`. This deploys the current working tree; no Git commit is required. [`.vercelignore`](.vercelignore) excludes local databases, uploads, and environment files. Do not open the preview site yet.
-6. In Vercel **Settings → Environment Variables**, set the same Turso URL/token and admin username/password for **Production** and **Preview**. Add the Resend/Firebase variables to the environments where OTP registration is enabled. `GEMINI_API_KEY` is optional. Do not put credentials in frontend files or commit them.
+6. In Vercel **Settings → Environment Variables**, set the same Turso URL/token and admin username/password for **Production** and **Preview**. Add the Firebase web app values to environments where verification is enabled. `GEMINI_API_KEY` is optional. Do not put credentials in frontend files or commit them.
 7. Deploy production with `npx vercel --prod`. Then visit `/api/health`; a successful response includes `"ok": true`. The first function initialization adds any newer schema changes and demo seeds. The administrator dashboard is at `/admin/index.html`; its APIs still require an administrator login. Test the same site URL from another device or network and verify updates are shared.
 
 Vercel functions run in Singapore (`sin1`). Uploaded images and any legacy farmer-document records are stored in Turso. Individual upload requests are limited to about 4.4 MB to stay within Vercel's function request limit. Check Vercel Hobby and Turso Free plan quotas and terms before sharing the site; free-tier limits and eligibility can change.
 
 The migration keeps the local databases in place. Keep the backup until you have checked the hosted accounts, orders, listings, and admin access.
 
-This makes the demo reachable over HTTPS, but does not turn demo workflows into production services: payment options are labels only, and the platform does not provide production-grade account recovery, payment processing, or marketplace compliance. Email/SMS OTP delivery depends on the configured providers. Review privacy, legal, security, and operational requirements before accepting real users or sensitive information.
+This makes the demo reachable over HTTPS, but does not turn demo workflows into production services: payment options are labels only, and the platform does not provide production-grade account recovery, payment processing, or marketplace compliance. Email-link/SMS verification depends on Firebase Authentication. Review privacy, legal, security, and operational requirements before accepting real users or sensitive information.
 
-### Email and phone OTP setup
+### Email-link and phone verification setup
 
-OTP delivery is not simulated. Registration fails closed with a setup message until its provider is configured.
+Verification is not simulated. Registration fails closed with a setup message until Firebase Authentication is configured.
 
-1. In Resend, create an API key and verify the sender domain/address. Set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` in the private `.env` file. The server calls Resend directly; the key is never sent to the browser.
-2. In Firebase, create a Web App, enable Phone Number sign-in, set SMS regions/limits, and configure reCAPTCHA and authorized domains. Firebase does not support phone authentication from `localhost`; real SMS testing requires an authorized non-local domain. For an optional Vercel deployment, authorize the deployed hostname in Firebase before testing SMS there.
-3. Set `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, and `FIREBASE_APP_ID` from that Firebase Web App in `.env`. The web API key is public Firebase client configuration, not an admin credential; restrict it to the needed Firebase Authentication APIs and appropriate websites. Never put a Firebase service-account key in the frontend.
-4. Restart the server. Email codes expire in 10 minutes; outstanding OTP challenges are invalidated by a server restart. Firebase controls SMS delivery and verification. The server limits OTP requests by IP/contact and verification attempts. Provider quotas, SMS pricing, region rules, and delivery are controlled by Resend/Firebase.
+1. In Firebase Authentication, enable **Email/Password** and **Email link (passwordless sign-in)**. Firebase sends the email link; a custom sending domain is optional.
+2. Enable **Phone Number** sign-in, set the allowed SMS regions/limits, and configure reCAPTCHA. Firebase phone authentication does not support `localhost`; real SMS testing requires an authorized non-local domain.
+3. In Firebase Authentication **Settings → Authorized domains**, authorize every site hostname that will handle links or phone authentication (including both Vercel production aliases and any preview hostnames you intend to use). Register a Firebase Web App and set `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, and `FIREBASE_APP_ID` in `.env` or the appropriate Vercel environments. The web API key is public Firebase client configuration, not an admin credential; restrict it to the needed Firebase Authentication APIs and appropriate websites. Never put a Firebase service-account key in the frontend.
+4. Restart the local server or redeploy Vercel after setting the values. Email links and SMS verification are created by Firebase; AniMo's verification challenge expires after 10 minutes. The server limits verification requests by IP/contact and verification attempts. Firebase controls email/SMS delivery, quotas, SMS pricing, and region rules.
 
 ### Environment variables
 
@@ -188,9 +188,7 @@ OTP delivery is not simulated. Registration fails closed with a setup message un
 | `TRUST_PROXY` | `false` | Trust the reverse proxy's `X-Forwarded-Proto` header for HTTPS origin checks |
 | `GEMINI_API_KEY` | (none) | Google Gemini API key for the assistant. Read only by the server |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name (letters, numbers, `.` and `-` only) |
-| `RESEND_API_KEY` | (none) | Resend server API key for email OTP delivery |
-| `RESEND_FROM_EMAIL` | (none) | Verified Resend sender address |
-| `FIREBASE_API_KEY` | (none) | Firebase web API key used for phone authentication |
+| `FIREBASE_API_KEY` | (none) | Firebase web API key used for email-link and phone verification |
 | `FIREBASE_AUTH_DOMAIN` | (none) | Firebase web app auth domain |
 | `FIREBASE_PROJECT_ID` | (none) | Firebase project ID |
 | `FIREBASE_APP_ID` | (none) | Firebase web app ID |
@@ -301,7 +299,7 @@ Customer profile pictures are managed by users on their own profile page and sav
 - **Backend:** Node.js (built-in HTTP server, `node:crypto`) and `@libsql/client`
 - **Frontend:** HTML, CSS, Vanilla JavaScript
 - **Data Storage:** Local SQLite (`users.sqlite`, `listings.sqlite`, `ai.sqlite`) or shared Turso/libSQL
-- **Auth:** scrypt password hashing, hashed session tokens in `HttpOnly` cookies, Resend email OTP, Firebase phone OTP, same-origin checks, and OTP rate limits
+- **Auth:** scrypt password hashing, hashed session tokens in `HttpOnly` cookies, Firebase email-link/phone verification, same-origin checks, and verification rate limits
 - **Maps:** Leaflet with OpenStreetMap tiles, Nominatim geocoding, and OSRM routing (no API key)
 - **Assistant:** local knowledge answers, optional [Google Gemini API](https://ai.google.dev/gemini-api/docs) (REST, called with Node's built-in `fetch`)
 
@@ -316,7 +314,7 @@ Customer profile pictures are managed by users on their own profile page and sav
 - The local server binds only to `127.0.0.1` by default; optional public hosting uses Vercel with Turso as described above. Do not expose the local development server directly to the internet.
 - 🚫 **This remains a prototype.** A public deployment needs HTTPS, secure hosting, durable rate limiting, backups, monitoring, operational response plans, and reviewed security/privacy work.
 - Checkout records demo orders and **does not process payments**.
-- The Resend API key stays server-side. Firebase's web API key is public client configuration; restrict it to the required Firebase Authentication APIs and websites, and never expose service-account credentials.
+- Firebase web configuration is public client configuration; restrict the API key to the required Firebase Authentication APIs and websites, and never expose service-account credentials.
 - The Gemini API key stays on the server: it is read from `.env` (or the terminal), sent only to Google in a request header, and never included in pages, browser scripts, or logs.
 - When a key is set, each assistant question, recent chat turns, and matching catalog/help snippets are sent to Google. Account details (names, emails, addresses, orders) are never sent. On the **free tier, Google may use this content to improve its products**, so the chat panel asks users not to type personal information.
 
@@ -334,8 +332,8 @@ Customer profile pictures are managed by users on their own profile page and sav
 | Server stops with an admin username error | That username already belongs to a customer account; choose another |
 | Turso connection configuration error | Set both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, or leave both empty |
 | Farmer can't sign in | An admin must approve the farmer application first |
-| OTP says provider is not configured | Set the Resend sender/key or all Firebase web-app values in `.env`, verify sender/domain and Firebase phone-auth/reCAPTCHA settings, then restart |
-| OTP provider rejects a request | Check the provider's domain/authorized-host setup, Firebase SMS region/quota and billing settings, and Resend sender verification. AniMo does not reveal provider credentials in the browser |
+| Verification says Firebase is not configured | Set all Firebase web-app values in `.env`, enable Email link and Phone sign-in as needed, and restart |
+| Firebase rejects verification | Check authorized domains, Email link/Phone sign-in settings, SMS region/quota and billing settings, and reCAPTCHA configuration |
 | Assistant shows `AI offline · set GEMINI_API_KEY` | No key is set. Add `GEMINI_API_KEY` to `.env` and restart (optional; built-in answers still work) |
 | Key is set but the assistant stays offline | The key is invalid or revoked. The terminal shows `Gemini error 400` or `403`; create a new key in Google AI Studio and restart |
 | Assistant shows `AI busy` | Gemini returned 429 (free usage limit reached). Wait a minute and try again |
