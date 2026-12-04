@@ -23,11 +23,12 @@
     <!-- Main Content -->
     <main>
       <!-- Content Section -->
-      <section class="page-hero"><div class="container page-hero-inner"><div><span class="eyebrow">Checkout</span><h1>Finish your order.</h1><p>Choose your delivery details and confirm your local food order.</p></div><div class="page-crumbs">Home / Checkout</div></div></section>
+      <section class="page-hero"><div class="container page-hero-inner"><div><span class="eyebrow">Checkout</span><h1>Review your order record.</h1><p>Choose the fulfillment details to include in this order record.</p></div><div class="page-crumbs">Home / Checkout</div></div></section>
       <!-- Fulfillment Details And Databasebacked -->
       <section class="section"><div class="container checkout-layout">
       <!-- Checkout Form -->
         <form class="checkout-form card" id="checkoutForm">
+          <label class="terms-check"><input id="orderPrivacyConsent" name="privacyConsent" type="checkbox" required /> <span>I consent to AniMo using and storing my recipient name, order items and details, and payment preference to record and administer this order. If I choose delivery, this includes my delivery address and approximate map pin. If I choose “Save this address,” the address will be stored in this browser for future checkouts. Read the <a href="/pages/legal/legal.html#privacy">Privacy Notice</a>. No online payment is processed.</span></label>
           <label>Order name<input class="input" id="contactName" name="contactName" type="text" maxlength="100" required /></label>
           <label>Fulfillment<select class="select" id="fulfillment" name="fulfillment"><option value="delivery">Delivery</option><option value="pickup">Pickup</option></select></label>
           <section id="addressField" class="delivery-address-fields">
@@ -51,7 +52,7 @@
             <option value="bank-bdo">Bank transfer — BDO (demo)</option>
             <option value="instapay-demo">E-wallet / InstaPay (demo)</option>
           </select></label>
-          <p class="checkout-demo-note">Payment options are recorded as order preferences only. No bank transfer or InstaPay payment is sent or confirmed.</p>
+          <p class="checkout-demo-note">Payment options are recorded as preferences only; no payment is sent or confirmed. The order record shows ₱45 for delivery and ₱0 for pickup. AniMo does not collect these amounts or arrange delivery. No separate AniMo platform or handling fee or tax is added; confirm any actual delivery cost, tax, and payment directly with the seller.</p>
           <p id="checkoutStatus" class="checkout-status" role="status" aria-live="polite"></p>
           <button class="btn btn-primary" type="submit">Place order</button>
         </form>
@@ -64,13 +65,13 @@
         <div class="footer-grid">
           <div class="footer-brand">
             <a href="../home/home.html" class="brand" aria-label="AniMo Home">AniMo</a>
-            <p>Discover local produce, meet Filipino growers, and bring fresher ingredients to every meal.</p>
+            <p>Review an order record and confirm payment and fulfillment arrangements directly with the seller.</p>
           </div>
           <div class="footer-column"><h4>Explore</h4><a href="../marketplace/marketplace.html">Marketplace</a><a href="../recipe-discovery/recipe-discovery.html">Recipes</a><a href="../recipe-packages/recipe-packages.html">Meal Kits</a><a href="../local-map/local-map.html">Local Map</a></div>
           <div class="footer-column"><h4>Community</h4><a href="../farmers/farmers.html">Farmers</a><a href="../home/home.html#bulletin-board">Bulletin Board</a><a href="../about/about.html">About AniMo</a></div>
           <div class="footer-column"><h4>Account</h4><a href="../login/login.html">Login</a><a href="../register/register.html">Register</a><a href="../cart/cart.html">Cart</a><a href="../checkout/checkout.html">Checkout</a></div>
         </div>
-        <div class="footer-bottom"><span>&copy; 2026 AniMo</span><span>Built for local ingredients and stronger food systems.</span></div>
+        <div class="footer-bottom"><span>&copy; 2026 AniMo</span><span>AniMo marketplace prototype.</span></div>
       </div>
     </footer>
     <!-- Page Script -->

@@ -5,11 +5,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const accountType = document.getElementById('accountType');
   const applicantType = document.getElementById('applicantType');
   const farmerFields = document.getElementById('farmerFields');
-  const groupDocument = document.getElementById('groupDocument');
   const otpCode = document.getElementById('otpCode');
   const otpStatus = document.getElementById('otpStatus');
   let challengeId = '';
   let verifiedContact = '';
+  let phoneConfirmation = null;
+  let firebaseAuth = null;
+  let firebaseAuthSdk = null;
+  let recaptchaVerifier = null;
 
   // Form Mode
   document.querySelectorAll('[data-account-type]').forEach((choice) => {
@@ -21,60 +24,127 @@ document.addEventListener('DOMContentLoaded', () => {
         item.setAttribute('aria-pressed', String(selected));
       });
       farmerFields.hidden = accountType.value !== 'farmer';
-      ['farmerName', 'farmerLocation', 'farmerSpecialty', 'farmerStory'].forEach((name) => {
+      ['farmerName', 'farmerLocation', 'farmerSpecialty'].forEach((name) => {
         form.elements[name].required = accountType.value === 'farmer';
       });
       document.getElementById('registerHeading').textContent = accountType.value === 'farmer'
         ? 'Apply as a farmer' : 'Create a buyer account';
     });
   });
-  applicantType.addEventListener('change', () => {
-    groupDocument.hidden = applicantType.value !== 'group';
-  });
-
   // Verification State
   document.getElementById('contact').addEventListener('input', () => {
     challengeId = '';
     verifiedContact = '';
+    phoneConfirmation = null;
     otpCode.hidden = true;
     document.getElementById('verifyOtpButton').hidden = true;
+    document.getElementById('recaptchaContainer').hidden = true;
     otpStatus.textContent = '';
   });
 
+  async function getFirebasePhoneAuth(config) {
+    if (!firebaseAuthSdk) {
+      const [appSdk, authSdk] = await Promise.all([
+        import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
+        import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js')
+      ]);
+      firebaseAuthSdk = { ...appSdk, ...authSdk };
+    }
+    const app = firebaseAuthSdk.getApps().find((entry) => entry.name === '[DEFAULT]')
+      || firebaseAuthSdk.initializeApp(config);
+    firebaseAuth = firebaseAuthSdk.getAuth(app);
+    await firebaseAuthSdk.setPersistence(firebaseAuth, firebaseAuthSdk.inMemoryPersistence);
+    return firebaseAuth;
+  }
+
   // One Time Code Request
-  document.getElementById('sendOtpButton').addEventListener('click', async () => {
+  const sendOtpButton = document.getElementById('sendOtpButton');
+  sendOtpButton.addEventListener('click', async () => {
     const contact = document.getElementById('contact').value.trim();
     otpStatus.classList.remove('error');
-    otpStatus.textContent = 'Preparing a local demo verification code…';
+    otpStatus.textContent = 'Requesting a verification code…';
+    if (!form.elements.privacyNoticeAccepted.checked) {
+      otpStatus.textContent = 'Read and accept the Privacy Notice before requesting verification.';
+      otpStatus.classList.add('error');
+      return;
+    }
+    sendOtpButton.disabled = true;
     try {
       const result = await window.aniMoApi('/api/auth/otp/send', {
         method: 'POST',
-        body: JSON.stringify({ contact })
+        body: JSON.stringify({
+          contact,
+          privacyNoticeAccepted: true,
+          privacyNoticeVersion: '2026-12-04'
+        })
       });
+      if (document.getElementById('contact').value.trim() !== contact) {
+        otpStatus.textContent = 'The contact changed while the request was in progress. Request a new code.';
+        otpStatus.classList.add('error');
+        return;
+      }
       challengeId = result.challengeId;
       verifiedContact = '';
+      phoneConfirmation = null;
+      let successMessage = result.notice;
+      if (result.channel === 'phone') {
+        const container = document.getElementById('recaptchaContainer');
+        container.hidden = false;
+        const auth = await getFirebasePhoneAuth(result.firebaseConfig);
+        if (recaptchaVerifier) recaptchaVerifier.clear();
+        recaptchaVerifier = new firebaseAuthSdk.RecaptchaVerifier(auth, 'recaptchaContainer', { size: 'normal' });
+        phoneConfirmation = await firebaseAuthSdk.signInWithPhoneNumber(auth, result.contact, recaptchaVerifier);
+        successMessage = 'Firebase sent a verification code. Enter it below.';
+      }
       otpCode.hidden = false;
       document.getElementById('verifyOtpButton').hidden = false;
-      otpStatus.textContent = `${result.notice} Demo code: ${result.demoCode}`;
+      otpStatus.textContent = successMessage;
     } catch (error) {
-      otpStatus.textContent = error.message || 'Could not start contact verification.';
+      const firebaseError = error.code === 'auth/invalid-phone-number'
+        ? 'Enter a valid Philippine mobile number.'
+        : error.code === 'auth/too-many-requests'
+          ? 'Firebase temporarily blocked SMS requests. Try again later.'
+          : error.code?.startsWith('auth/')
+            ? 'Firebase could not send the SMS. Check the Firebase phone-auth configuration and try again.'
+            : error.message || 'Could not start contact verification.';
+      otpStatus.textContent = firebaseError;
       otpStatus.classList.add('error');
+    } finally {
+      sendOtpButton.disabled = false;
     }
   });
 
   // One Time Code Verification
-  document.getElementById('verifyOtpButton').addEventListener('click', async () => {
+  const verifyOtpButton = document.getElementById('verifyOtpButton');
+  verifyOtpButton.addEventListener('click', async () => {
+    verifyOtpButton.disabled = true;
     otpStatus.classList.remove('error');
     try {
+      let verificationBody = { challengeId, code: document.getElementById('otpValue').value.trim() };
+      if (phoneConfirmation) {
+        const credential = await phoneConfirmation.confirm(verificationBody.code);
+        const firebaseIdToken = await credential.user.getIdToken();
+        await firebaseAuthSdk.signOut(firebaseAuth);
+        verificationBody = { challengeId, firebaseIdToken };
+      }
       const result = await window.aniMoApi('/api/auth/otp/verify', {
         method: 'POST',
-        body: JSON.stringify({ challengeId, code: document.getElementById('otpValue').value.trim() })
+        body: JSON.stringify(verificationBody)
       });
       verifiedContact = result.contact;
       otpStatus.textContent = `Verified ${result.contact}.`;
     } catch (error) {
-      otpStatus.textContent = error.message || 'Could not verify this code.';
+      const firebaseError = error.code === 'auth/invalid-verification-code'
+        ? 'The SMS verification code is incorrect.'
+        : error.code === 'auth/code-expired'
+          ? 'The SMS verification code expired. Request a new one.'
+          : error.code?.startsWith('auth/')
+            ? 'Firebase could not verify this SMS code. Check it and try again.'
+            : error.message || 'Could not verify this code.';
+      otpStatus.textContent = firebaseError;
       otpStatus.classList.add('error');
+    } finally {
+      verifyOtpButton.disabled = false;
     }
   });
 
@@ -108,25 +178,6 @@ document.addEventListener('DOMContentLoaded', () => {
     return canvas.toDataURL('image/webp', 0.8);
   }
 
-  // Farmer Document Preparation
-  async function documentValue(inputName, key) {
-    const file = form.elements[inputName].files[0];
-    if (!file) throw new Error(`Attach the ${key} document.`);
-    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) || file.size > 3 * 1024 * 1024) {
-      throw new Error(`${key} must be a PDF, JPG, or PNG smaller than 3 MB.`);
-    }
-    return { name: file.name, data: await readFile(file) };
-  }
-
-  async function uploadFarmerDocument(inputName, purpose, label) {
-    const document = await documentValue(inputName, label);
-    const result = await window.aniMoApi('/api/auth/otp/documents', {
-      method: 'POST',
-      body: JSON.stringify({ challengeId, purpose, document })
-    });
-    return result.documentId;
-  }
-
   // Registration Submission
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -147,8 +198,13 @@ document.addEventListener('DOMContentLoaded', () => {
         contact: document.getElementById('contact').value,
         password: form.elements.password.value,
         termsAccepted: form.elements.termsAccepted.checked,
+        termsVersion: '2026-12-04',
+        privacyNoticeAccepted: form.elements.privacyNoticeAccepted.checked,
+        privacyNoticeVersion: '2026-12-04',
         otpChallengeId: challengeId,
-        profilePicture: await prepareProfilePicture(form.elements.profilePicture.files[0])
+        profilePicture: form.elements.profilePicture.files[0]
+          ? await prepareProfilePicture(form.elements.profilePicture.files[0])
+          : null
       };
       if (accountType.value === 'farmer') {
         body.applicantType = applicantType.value;
@@ -158,15 +214,6 @@ document.addEventListener('DOMContentLoaded', () => {
           specialty: form.elements.farmerSpecialty.value,
           story: form.elements.farmerStory.value
         };
-        status.textContent = 'Uploading verification documents securely…';
-        body.documents = {
-          governmentId: await uploadFarmerDocument('governmentId', 'governmentId', 'government-issued ID'),
-          proofOfAddress: await uploadFarmerDocument('proofOfAddress', 'proofOfAddress', 'proof of address'),
-          bankProof: await uploadFarmerDocument('bankProof', 'bankProof', 'bank account proof')
-        };
-        if (applicantType.value === 'group') {
-          body.documents.daAccreditation = await uploadFarmerDocument('daAccreditation', 'daAccreditation', 'DA accreditation');
-        }
       }
       status.textContent = 'Creating your account…';
       const result = await window.aniMoApi('/api/auth/register', {

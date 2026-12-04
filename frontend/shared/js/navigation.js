@@ -21,6 +21,12 @@ window.aniMoLogout = async function () {
 };
 // Assistant Capabilities
 document.addEventListener('DOMContentLoaded', () => {
+  if (!document.querySelector('script[src*="site-policies.js"]')) {
+    const policyScript = document.createElement('script');
+    policyScript.src = '/shared/js/site-policies.js';
+    document.body.appendChild(policyScript);
+  }
+
   const nav = document.querySelector('.nav-links');
   const toggle = document.querySelector('.mobile-toggle');
   const homeUrl = '../home/home.html';
@@ -356,7 +362,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="assistant-quick-actions">
           <button type="button" data-assistant-mode="recipe" data-assistant-prompt="Suggest a Filipino recipe I can cook using ingredients available on AniMo.">Recipe idea</button>
           <button type="button" data-assistant-mode="help" data-assistant-prompt="How do I place an order on AniMo?">How to order</button>
-          <button type="button" data-assistant-mode="help" data-assistant-prompt="Where can I find products from farmers near Lucena, Quezon on AniMo?">Find local products</button>
+          <button type="button" data-assistant-mode="help" data-assistant-prompt="How do I explore seller locations on the AniMo map?">Explore map listings</button>
           <button type="button" data-assistant-mode="help" data-assistant-prompt="How do I use the local map on AniMo?">Map help</button>
         </div>
       </div>

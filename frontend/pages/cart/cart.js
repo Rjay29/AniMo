@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const voucherKey = 'aniMoVoucher';
   const ui = window.aniMoUtilities;
   const vouchers = [
-    { code: 'FARMER10', title: '10% off local harvests', details: '10% off orders of ₱300 or more (up to ₱100).', minSpend: 300, type: 'percent', value: 10, cap: 100 },
+    { code: 'FARMER10', title: '10% off eligible subtotal', details: '10% off order records of ₱300 or more (up to ₱100).', minSpend: 300, type: 'percent', value: 10, cap: 100 },
     { code: 'LOCAL50', title: '₱50 community voucher', details: '₱50 off orders of ₱200 or more.', minSpend: 200, type: 'fixed', value: 50 },
     { code: 'LOCAL25', title: '₱25 local reward', details: '₱25 off orders of ₱150 or more.', minSpend: 150, type: 'fixed', value: 25 }
   ];
@@ -74,9 +74,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       </button>
       ${voucher && !discount ? '<p class="voucher-warning">This voucher needs a higher subtotal to apply.</p>' : ''}
       <div class="summary-row"><span>Subtotal</span><strong>${formatCurrency(subtotal)}</strong></div>
-      <div class="summary-row"><span>Delivery</span><strong>${formatCurrency(shipping)}</strong></div>
+      <div class="summary-row"><span>Delivery estimate</span><strong>${formatCurrency(shipping)}</strong></div>
       ${discount ? `<div class="summary-row discount-row"><span>${voucher.code} discount</span><strong>−${formatCurrency(discount)}</strong></div>` : ''}
       <div class="summary-row summary-total"><span>Total</span><strong>${formatCurrency(total)}</strong></div>
+      <p class="checkout-demo-note">The order record shows ₱45 for delivery and ₱0 for pickup. AniMo does not collect these amounts or arrange delivery. No separate AniMo platform or handling fee or tax is added; confirm any actual delivery cost, tax, and payment directly with the seller.</p>
       <a href="${items.length ? '../checkout/checkout.html' : '../marketplace/marketplace.html'}" class="btn btn-primary checkout-link">${items.length ? 'Checkout' : 'Continue shopping'}</a>
     `;
 

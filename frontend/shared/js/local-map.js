@@ -4,7 +4,7 @@
 const localMapMarkup = `
   <div class="map-controls card">
     <label class="sr-only" for="mapSearch">Search for a place in the Philippines</label>
-    <input id="mapSearch" class="input" type="search" placeholder="Search a city, town, or province in the Philippines..." autocomplete="off" />
+    <input id="mapSearch" class="input" type="search" placeholder="City, town, or province" autocomplete="off" />
     <button id="mapSearchButton" class="btn btn-primary" type="button">Search location</button>
     <button id="locateButton" class="btn btn-secondary" type="button">Use my location</button>
     <button id="clearRouteButton" class="btn btn-secondary" type="button">Clear route</button>
@@ -15,7 +15,7 @@ const localMapMarkup = `
     <aside class="nearby-panel card">
       <h3 id="nearbyTitle">Local sellers</h3>
       <p id="nearbyDescription">Seller pins are loaded from AniMo records and limited to locations within the Philippines.</p>
-      <div id="nearbyProducts" class="nearby-list" role="list" aria-label="Local sellers. Use arrow keys or Page Up and Page Down to scroll." tabindex="0"><div class="skeleton-card" aria-hidden="true" style="padding:14px;display:grid;gap:10px"><div class="skeleton-line" style="width:70%;height:14px"></div><div class="skeleton-line" style="width:100%;height:12px"></div><div class="skeleton-line" style="width:55%;height:12px"></div></div></div>
+      <div id="nearbyProducts" class="nearby-list" role="list" aria-label="Seller listings near the selected map area. Use arrow keys or Page Up and Page Down to scroll." tabindex="0"><div class="skeleton-card" aria-hidden="true" style="padding:14px;display:grid;gap:10px"><div class="skeleton-line" style="width:70%;height:14px"></div><div class="skeleton-line" style="width:100%;height:12px"></div><div class="skeleton-line" style="width:55%;height:12px"></div></div></div>
     </aside>
   </div>`;
 

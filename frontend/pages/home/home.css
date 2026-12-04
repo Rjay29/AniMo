@@ -157,10 +157,11 @@ main > .home-section:last-child { padding-bottom: clamp(3rem, 6vw, 4.5rem); }
 }
 @media (max-width: 640px) {
   .hero { padding: 36px 0 42px; }
+  .hero-copy { min-width: 0; }
   .hero-copy h1 { font-size: clamp(2.1rem, 10vw, 3rem); }
   .hero-copy p { font-size: 0.95rem; margin-bottom: 18px; }
-  .hero-stat-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 22px; }
-  .stat-box { margin: 12px 6px 0 0; padding: 12px 6px 0 0; }
+  .hero-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 22px; }
+  .stat-box { min-width: 0; margin: 12px 6px 0 0; padding: 12px 6px 0 0; }
   .stat-box strong { font-size: 1.25rem; }
   .stat-box span { font-size: 0.62rem; letter-spacing: 0.02em; }
   .hero-panel { min-height: 250px; border-top-right-radius: 44px; padding: 20px; }

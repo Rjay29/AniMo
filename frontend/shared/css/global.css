@@ -215,6 +215,73 @@ main { flex: 1; }
   .accessibility-settings-panel { right: 0; }
 }
 
+.policy-document {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 48px);
+}
+.policy-document h2 { margin: 0 0 14px; font-size: clamp(1.55rem, 3vw, 2rem); }
+.policy-document h3 { margin: 26px 0 8px; font-size: 1.15rem; }
+.policy-section { padding: 28px 0; border-top: 1px solid var(--border); scroll-margin-top: 24px; }
+.policy-section p,
+.policy-section li { line-height: 1.75; }
+.policy-section li + li { margin-top: 10px; }
+.policy-section a,
+.policy-document a { color: var(--green-600); text-decoration: underline; text-underline-offset: 3px; }
+.policy-toc { display: flex; flex-wrap: wrap; gap: 12px 22px; padding: 0 0 22px; }
+.policy-version-note { color: var(--muted); font-size: .9rem; }
+.cookie-consent-banner {
+  position: fixed;
+  z-index: 10000;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(760px, calc(100% - 32px));
+  padding: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--dark);
+  background: var(--card);
+  box-shadow: var(--shadow-lg);
+}
+.cookie-consent-banner[hidden] { display: none; }
+.cookie-consent-banner p { margin: 4px 0 0; color: var(--muted); font-size: .92rem; }
+.cookie-consent-banner a,
+.site-policy-links a { color: var(--green-600); text-decoration: underline; text-underline-offset: 3px; }
+.cookie-consent-banner .btn { flex: 0 0 auto; }
+.site-policy-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 20px;
+  padding: 20px 24px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  font-size: .9rem;
+}
+.site-data-notice {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 8px 20px;
+  color: var(--muted);
+  border-bottom: 1px solid rgba(100, 110, 97, 0.2);
+  font-size: .82rem;
+  line-height: 1.45;
+  text-align: center;
+}
+:root[data-theme="dark"] .policy-document a,
+:root[data-theme="dark"] .cookie-consent-banner a,
+:root[data-theme="dark"] .site-policy-links a { color: var(--green); }
+
+@media (max-width: 640px) {
+  .cookie-consent-banner { right: 10px; bottom: 10px; align-items: stretch; flex-direction: column; width: calc(100% - 20px); }
+  .cookie-consent-banner .btn { width: 100%; }
+  .site-data-notice { padding: 7px 14px; font-size: .78rem; }
+}
+
 .section-heading {
   display: flex;
   justify-content: space-between;

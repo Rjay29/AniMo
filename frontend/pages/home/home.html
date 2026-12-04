@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AniMo | Discover Local. Support Farmers.</title>
+    <title>AniMo | Product Listings, Recipes &amp; Meal Kits</title>
+    <meta name="description" content="Browse product listings, seller profiles, recipes, and meal kits in the AniMo marketplace prototype." />
     <!-- Stylesheet Reference -->
     <link rel="stylesheet" href="../../shared/css/global.css" />
     <!-- Stylesheet Reference -->
@@ -40,26 +41,26 @@
       <section class="hero">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <span class="eyebrow">A market with roots</span>
-            <h1>Good food, <span class="hero-highlight">grown closer.</span></h1>
-            <p>Meet the people behind your ingredients, shop what is in season, and bring a little more local to your table.</p>
+            <span class="eyebrow">AniMo marketplace prototype</span>
+            <h1>Browse listings <span class="hero-highlight">and recipes.</span></h1>
+            <p>Browse seller profiles and product listings, explore recipes and meal kits, and see what is available in this AniMo prototype.</p>
             <div class="hero-actions">
-              <a href="../marketplace/marketplace.html" class="btn btn-primary">Shop the market</a>
+              <a href="../marketplace/marketplace.html" class="btn btn-primary">Browse listings</a>
               <a href="../recipe-discovery/recipe-discovery.html" class="btn btn-light">Find a recipe</a>
             </div>
             <div class="hero-stat-grid">
-              <div class="stat-box"><strong id="product-listing-count" aria-live="polite">—</strong><span>Farm products</span></div>
-              <div class="stat-box"><strong id="farmer-listing-count" aria-live="polite">—</strong><span>Local farms</span></div>
-              <div class="stat-box"><strong id="featured-listing-count" aria-live="polite">—</strong><span>Featured this week</span></div>
+              <div class="stat-box"><strong id="product-listing-count" aria-live="polite">—</strong><span>Product listings</span></div>
+              <div class="stat-box"><strong id="farmer-listing-count" aria-live="polite">—</strong><span>Seller profiles</span></div>
+              <div class="stat-box"><strong id="featured-listing-count" aria-live="polite">—</strong><span>Featured products</span></div>
             </div>
           </div>
           <div class="hero-panel">
             <!-- Image Placeholder -->
             <div class="weekly-note">
               <span class="eyebrow">Field notes · No. 01</span>
-              <h2>Your neighborhood is full of good things.</h2>
-              <p>Fresh picks, thoughtful growers, and a new reason to cook with the season.</p>
-              <a href="../local-map/local-map.html" class="btn btn-secondary">Find local ingredients</a>
+              <h2>Explore listings and recipes.</h2>
+              <p>Browse seller profiles, product listings, recipes, and meal kits in the AniMo prototype.</p>
+              <a href="../local-map/local-map.html" class="btn btn-secondary">Explore map listings</a>
             </div>
           </div>
         </div>
@@ -70,11 +71,11 @@
         <div class="container">
           <h2 class="bulletin-title">AniMo Bulletin Board</h2>
 
-          <!-- Seasonal Picks -->
+          <!-- Featured Listings -->
           <section class="board-block" aria-labelledby="seasonal-title">
             <div class="section-heading home-section-heading">
-              <div><h3 id="seasonal-title">Top ingredients this week</h3><p id="featured-description">The most ordered products this week.</p></div>
-              <a href="../marketplace/marketplace.html" class="btn btn-secondary">Shop all ingredients</a>
+              <div><h3 id="seasonal-title">Featured listings</h3><p id="featured-description">Products with enough order records are featured here.</p></div>
+              <a href="../marketplace/marketplace.html" class="btn btn-secondary">Browse product listings</a>
             </div>
             <div class="grid grid-3" id="featured-products"></div>
           </section>
@@ -82,7 +83,7 @@
           <!-- Recipe Highlights -->
           <section class="board-block" aria-labelledby="top-recipes-title">
             <div class="section-heading home-section-heading">
-              <div><h3 id="top-recipes-title">Top recipes of the week</h3><p>Ideas for making more of local ingredients.</p></div>
+              <div><h3 id="top-recipes-title">Recipe ideas</h3><p>Explore recipe entries in the AniMo prototype.</p></div>
               <a href="../recipe-discovery/recipe-discovery.html" class="btn btn-secondary">Discover recipes</a>
             </div>
             <div class="grid grid-3" id="recipe-cards"></div>
@@ -91,7 +92,7 @@
           <!-- Featured Meal Kits -->
           <section class="board-block" aria-labelledby="top-packages-title">
             <div class="section-heading home-section-heading">
-              <div><h3 id="top-packages-title">Top food packages</h3><p>Everything you need for a simple local meal.</p></div>
+              <div><h3 id="top-packages-title">Meal kits</h3><p>Explore meal-kit listings and their included product selections.</p></div>
               <a href="../recipe-packages/recipe-packages.html" class="btn btn-secondary">Browse meal kits</a>
             </div>
             <div class="grid grid-3" id="package-cards"></div>
@@ -99,12 +100,12 @@
         </div>
       </section>
 
-      <!-- Farmer Preview -->
+      <!-- Seller Profile Preview -->
       <section class="section home-section" aria-labelledby="home-farmers-title">
         <div class="container">
           <div class="section-heading home-section-heading">
-            <div><h2 id="home-farmers-title">Farmers building better food systems</h2><p>Meet the people growing the food in your neighborhood.</p></div>
-            <a href="../farmers/farmers.html" class="btn btn-secondary">View farmers</a>
+            <div><h2 id="home-farmers-title">Seller profiles</h2><p>Browse profile details shared by AniMo sellers; submissions are not independently verified.</p></div>
+            <a href="../farmers/farmers.html" class="btn btn-secondary">View sellers</a>
           </div>
           <div class="grid grid-3" id="farmer-cards"></div>
         </div>
@@ -114,7 +115,7 @@
       <section class="section local-map-section home-section" id="local-map" aria-labelledby="home-map-title">
         <div class="container">
           <div class="section-heading home-section-heading">
-            <div><h2 id="home-map-title">Find Philippine sellers and ingredients</h2><p>Search a place or use your location to find sellers near you.</p></div>
+            <div><h2 id="home-map-title">Explore listings by location</h2><p>Search the Philippines or use your location to explore recorded seller pins. Locations may be sample or seller-submitted and are not independently verified.</p></div>
             <a href="../local-map/local-map.html" class="btn btn-secondary">Open full map</a>
           </div>
           <div class="local-map" data-local-map></div>
@@ -129,13 +130,13 @@
         <div class="footer-grid">
           <div class="footer-brand">
             <a href="../home/home.html" class="brand" aria-label="AniMo Home">AniMo</a>
-            <p>Discover local produce, meet Filipino growers, and bring fresher ingredients to every meal.</p>
+            <p>Explore seller profiles, listings, recipes, and meal kits in the AniMo prototype.</p>
           </div>
           <div class="footer-column"><h4>Explore</h4><a href="../marketplace/marketplace.html">Marketplace</a><a href="../recipe-discovery/recipe-discovery.html">Recipes</a><a href="../recipe-packages/recipe-packages.html">Meal Kits</a><a href="../local-map/local-map.html">Local Map</a></div>
-          <div class="footer-column"><h4>Community</h4><a href="../farmers/farmers.html">Farmers</a><a href="../home/home.html#bulletin-board">Bulletin Board</a><a href="../about/about.html">About AniMo</a></div>
+          <div class="footer-column"><h4>Community</h4><a href="../farmers/farmers.html">Sellers</a><a href="../home/home.html#bulletin-board">Bulletin Board</a><a href="../about/about.html">About AniMo</a></div>
           <div class="footer-column"><h4>Account</h4><a href="../login/login.html">Login</a><a href="../register/register.html">Register</a><a href="../cart/cart.html">Cart</a><a href="../checkout/checkout.html">Checkout</a></div>
         </div>
-        <div class="footer-bottom"><span>&copy; 2026 AniMo</span><span>Built for local ingredients and stronger food systems.</span></div>
+        <div class="footer-bottom"><span>&copy; 2026 AniMo</span><span>AniMo marketplace prototype.</span></div>
       </div>
     </footer>
 

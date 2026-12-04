@@ -8,6 +8,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const fulfillment = document.getElementById('fulfillment');
   const address = document.getElementById('deliveryAddress');
   const addressField = document.getElementById('addressField');
+  const orderPrivacyConsent = document.getElementById('orderPrivacyConsent');
+  const saveAddressButton = document.getElementById('saveAddressButton');
   const pin = document.querySelector('.address-map-pin');
   let coordinates = null;
   const hierarchy = {
@@ -56,15 +58,41 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateSummaryAddress();
   });
   ['addressStreet', 'addressTag'].forEach((id) => document.getElementById(id).addEventListener('input', updateSummaryAddress));
+  orderPrivacyConsent.addEventListener('change', () => {
+    renderSavedAddresses();
+    if (orderPrivacyConsent.checked) return;
+    document.getElementById('contactName').value = '';
+    document.getElementById('addressStreet').value = '';
+    document.getElementById('addressTag').value = 'Home';
+    region.value = '';
+    selectOptions(province, [], 'Choose a province');
+    selectOptions(city, [], 'Choose a city / municipality');
+    selectOptions(barangay, [], 'Choose a barangay');
+    postal.value = '';
+    address.value = '';
+    coordinates = null;
+    pin.hidden = true;
+    document.getElementById('pinCoordinates').textContent = 'No map pin selected';
+  });
 
   // Saved Address Handling
   const savedAddressSelect = document.getElementById('savedAddressSelect');
   function getSavedAddresses() {
-    try { return JSON.parse(localStorage.getItem('animo-addresses') || '[]'); } catch { return []; }
+    try {
+      const saved = JSON.parse(localStorage.getItem('animo-addresses') || '[]');
+      if (!Array.isArray(saved)) return [];
+      return saved.filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry)
+        && ['tag', 'region', 'province', 'city', 'barangay', 'street', 'summary'].every((key) => typeof entry[key] === 'string')
+        && Number.isFinite(entry.coordinates?.latitude) && entry.coordinates.latitude >= 4.5 && entry.coordinates.latitude <= 21.5
+        && Number.isFinite(entry.coordinates?.longitude) && entry.coordinates.longitude >= 116 && entry.coordinates.longitude <= 127);
+    } catch { return []; }
   }
   function renderSavedAddresses() {
-    savedAddressSelect.innerHTML = '<option value="">Enter a new address</option>' + getSavedAddresses()
-      .map((saved, index) => `<option value="${index}">${saved.tag}: ${saved.summary.replace(/[<>]/g, '')}</option>`).join('');
+    const savedAddresses = orderPrivacyConsent.checked ? getSavedAddresses() : [];
+    savedAddressSelect.disabled = !orderPrivacyConsent.checked;
+    saveAddressButton.disabled = !orderPrivacyConsent.checked;
+    savedAddressSelect.innerHTML = '<option value="">Enter a new address</option>' + savedAddresses
+      .map((saved, index) => `<option value="${index}">${window.aniMoUtilities.escapeHTML(`${saved.tag}: ${saved.summary}`)}</option>`).join('');
   }
   renderSavedAddresses();
   savedAddressSelect.addEventListener('change', () => {
@@ -117,6 +145,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('saveAddressButton').addEventListener('click', () => {
     updateSummaryAddress();
+    if (!document.getElementById('orderPrivacyConsent').checked) {
+      status.textContent = 'Consent to browser storage of delivery details before saving this address.';
+      status.classList.add('error');
+      return;
+    }
     if (!address.value.trim() || !coordinates) {
       status.textContent = 'Complete your address and drop a map pin before saving it.';
       status.classList.add('error');
@@ -145,17 +178,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   summary.innerHTML = `
     ${items.map((item) => `<div class="summary-line"><span>${window.aniMoUtilities.escapeHTML(item.listing.name)} × ${item.quantity}</span><strong>${formatCurrency(item.listing.price * item.quantity)}</strong></div>`).join('') || '<p>Your cart is empty.</p>'}
     <div class="summary-line"><span>Subtotal</span><strong>${formatCurrency(subtotal)}</strong></div>
-    <div class="summary-line"><span>Delivery estimate</span><strong id="checkoutShipping">${formatCurrency(shipping)}</strong></div>
+    <div class="summary-line"><span>Delivery charge</span><strong id="checkoutShipping">${formatCurrency(shipping)}</strong></div>
     <p class="checkout-demo-note">The server checks current prices, fulfillment, and voucher eligibility when the order is submitted.</p>`;
-  try {
-    const { user } = await window.aniMoApi('/api/auth/me');
-    document.getElementById('contactName').value = user.displayName;
-  } catch (error) {
-    status.textContent = error.message;
-    status.classList.add('error');
-    return;
-  }
-
   // Fulfillment Selection
   function updateFulfillment() {
     const needsAddress = fulfillment.value === 'delivery';
@@ -173,6 +197,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     status.classList.remove('error');
+    if (!document.getElementById('orderPrivacyConsent').checked) {
+      status.textContent = 'Consent to the use of order and delivery details before placing this order.';
+      status.classList.add('error');
+      return;
+    }
     if (!items.length) {
       status.textContent = 'Your cart is empty. Add a product or meal kit before checking out.';
       status.classList.add('error');
@@ -198,7 +227,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           paymentMethod: document.getElementById('paymentMethod').value,
           latitude: coordinates?.latitude,
           longitude: coordinates?.longitude,
-          voucher: localStorage.getItem('aniMoVoucher')
+          voucher: localStorage.getItem('aniMoVoucher'),
+          privacyConsent: true
         })
       });
       localStorage.removeItem('aniMoCart');

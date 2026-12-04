@@ -4,7 +4,7 @@
 
 # AniMo farm marketplace
 
-> A full-stack marketplace for browsing farm products and farmers, discovering recipes and meal kits, placing demo orders, and managing everything from a private admin dashboard.
+> A full-stack local marketplace prototype for browsing farm products and sellers, discovering recipes and meal kits, recording test orders, and managing the demo from a private admin dashboard, with optional Vercel/Turso hosting.
 
 > Note: the logo is not finished yet.
 
@@ -21,30 +21,33 @@
 
 ## About
 
-AniMo is a responsive Filipino farm-marketplace demo built with HTML, CSS, browser JavaScript, Node.js, and SQLite through libSQL. Visitors can browse the public catalog without signing in; checkout, profile/order actions, chats, and farmer tools require the appropriate account.
+AniMo is a responsive Filipino marketplace prototype built with HTML, CSS, browser JavaScript, Node.js, and SQLite through libSQL. Catalog and seller details may be illustrative or seller-submitted and are not independently verified. Visitors can browse without signing in; checkout records orders but does not process payment or arrange fulfillment.
 
 ---
 
 ## Accounts and demo flows
 
 - **Guest:** opening `http://127.0.0.1:8000` goes straight to AniMo Home. Anyone can browse products, farmers, recipes, meal kits, and the local map. Opening the cart, checkout, profile, chat, or farmer dashboard redirects to the sign-in page first.
-- **Buyer:** browse listings, register with name, username, profile picture, email or Philippine mobile, verify the on-page demo OTP, accept the terms, then sign in.
-- **Farmer:** choose Farmer during registration and submit farm details, a government ID, proof of address, bank proof, and (for groups) DA accreditation. Documents are stored in the private database and are only available to admins; an admin must approve the application before the farmer can sign in.
-- **Farmer dashboard:** create product/recipe/meal-kit submissions, edit stock/listings, manage order delivery, and chat. New submissions remain hidden until an admin approves them.
-- **Admin:** review farmer documents and listing submissions, manage catalog records and order delivery, and edit assistant help data.
+- **Buyer:** browse listings, register with name and username, optionally add a profile picture, verify an email or Philippine mobile OTP, accept the Terms, and consent to the Privacy Notice before the contact is sent for verification.
+- **Farmer:** submit a seller name, location, specialty, optional profile and self-declared applicant type. An administrator reviews the profile before the account can sign in. The current registration no longer collects government ID, home-address proof, bank proof, or accreditation documents.
+- **Farmer dashboard:** create product/recipe/meal-kit submissions, edit stock/listings, mark order records complete, and chat. New submissions remain hidden until an admin approves them.
+- **Admin:** review seller profiles and listing submissions, manage catalog records and order status, and edit assistant help data. Profile approval does not independently verify identity or credentials.
 - **Profiles:** signed-in users can edit their profile name, upload or remove a profile picture, and see their orders.
 
-The local OTP is intentionally displayed in the browser; it is not sent by email or SMS. Seeded buyer reviews are labeled demo reviews. Listing ratings, delivered-order reviews, and order counts use local demo data.
+Email OTPs are sent through Resend; SMS OTPs are sent and verified through Firebase Authentication with Google's anti-abuse challenge. Both require provider configuration described below; no code is shown in the browser. Firebase phone sign-in creates or uses a Firebase Authentication account that may remain even if AniMo registration is not completed. Order statuses, reviews, and order counts are app records, not independent proof of a real transaction or delivery.
 
-The first server start seeds 25 additional Philippine farmer profiles, 155 product listings, 20 recipes, 15 meal kits, demo comments for the added listings, and AniMo assistant FAQ records. Seeding is idempotent. The `jev`/`austin` demo chat is associated with five existing completed cassava orders when those accounts and orders are present.
+Readable [Terms and Conditions, Privacy Notice, and Cookie Policy](http://127.0.0.1:8000/pages/legal/legal.html) are available from the site footer and registration form. Registration requires explicit Privacy Notice consent before sending a contact for OTP and separate Terms acceptance before account creation. Checkout asks for consent before an order or saved address is stored. The site uses only its necessary seven-day login cookie; it has no analytics or advertising cookies. The policy notes that this project has no identified legal operator or public privacy contact; those details and legal review are required before public launch.
+
+The first server start seeds 25 sample seller profiles, 155 sample product listings, 20 recipes, 15 meal kits, and AniMo assistant FAQ records. The `jev`/`austin` sample chat is associated with order records when those demo accounts and records are present. Seeding is idempotent.
 
 ### Local implementation boundaries
 
-- Checkout records orders and supports COD, BPI/BDO transfer, and InstaPay/e-wallet **as labels only**. No bank, e-wallet, or payment provider is contacted.
+- Checkout records orders and supports COD, BPI/BDO transfer, and InstaPay/e-wallet **as preferences only**. No bank, e-wallet, or payment provider is contacted and no payment is processed.
+- The order record shows ₱45 for delivery and ₱0 for pickup; AniMo does not collect that amount or arrange delivery. No separate AniMo platform or handling fee is added to the order record. Confirm any actual price, delivery cost, tax, and fulfillment directly with the seller.
 - The local map is shown on the Home page and also has its own page (**Local map** in the navigation bar, `frontend/pages/local-map/`). Both use the same shared code (`frontend/shared/js/local-map.js`, `frontend/shared/css/local-map.css`). It uses Leaflet, OpenStreetMap tiles, Nominatim geocoding, and OSRM road routes. Map searches, seller pins, current location, and directions are limited to Philippine bounds. Public map services require an internet connection and are subject to their usage policies; this is not a courier booking or delivery guarantee. No map API key is needed.
-- Farmer document approval is a manual local workflow. There is no government-ID, DA, bank, or address validation service.
-- Email/phone OTP, delivery tracking, SMS/email messages, and chats are local demos; chats refresh by polling.
-- This is not a production deployment. Production use needs HTTPS, external provider integrations, legal/privacy review, hardened operational rate limiting, backups, audit/retention policy for sensitive documents, and deployment security review.
+- Farmer profile approval is a manual local workflow, not an external identity, government, accreditation, or banking validation.
+- There is no courier booking or delivery tracking. Sellers/admins can change order-record statuses; these are not independently verified as delivery. Chats are stored locally and refresh by polling.
+- This is not a production deployment. Production use still needs HTTPS, a named legal operator and privacy contact, legal/privacy review, production-grade rate limiting and monitoring, backups, documented retention/deletion, and deployment security review. This prototype does not have self-service account deletion or an automatic retention schedule.
 
 ---
 
@@ -79,7 +82,7 @@ cp .env.example .env
 
 </details>
 
-Open `.env` in your editor and fill in a private admin username, a password of **12+ characters**, and (optionally) your `GEMINI_API_KEY`. See [Environment variables](#environment-variables) for every setting.
+Open `.env` in your editor and fill in a private admin username and a password of **12+ characters**. Add the Resend and Firebase values below to enable real OTP delivery. `GEMINI_API_KEY` remains optional. See [Environment variables](#environment-variables) for every setting.
 
 **2.** Install dependencies and start the server from the project folder:
 
@@ -150,17 +153,26 @@ Vercel serves `frontend/` as static files and routes `/api/*` to a serverless No
 
 1. Stop the local AniMo server and make a backup copy of the complete `data/` folder.
 2. Create a **new, empty** Turso database and authentication token. Keep the URL and token private. Do not visit `/api/health` or any API route on the hosted app before migration; the app initializes its schema on first API use.
-3. Copy `.env.example` to `.env` and set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ANIMO_ADMIN_USERNAME`, and `ANIMO_ADMIN_PASSWORD` there. Keep `.env` private and uncommitted. Choose an admin username not used by a customer in the local database; if you use an existing admin username, its existing password remains unchanged.
+3. Copy `.env.example` to `.env` and set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ANIMO_ADMIN_USERNAME`, and `ANIMO_ADMIN_PASSWORD` there. Add the Resend and Firebase values too if registration should support OTP on the hosted site. Keep `.env` private and uncommitted. Choose an admin username not used by a customer in the local database; if you use an existing admin username, its existing password remains unchanged.
 4. Run `npm run migrate:turso -- --dry-run`. It reports table and row counts only, checks that referenced static images will be deployed, and does not write to Turso. If the checks look right, run `npm run migrate:turso -- --apply`. The command refuses a non-empty Turso database, copies all three database schemas and records, verifies row counts and foreign keys, and leaves local database files untouched. It also stops rather than silently skipping files in local `uploads/` or `farmer-documents/` folders.
 5. From the repository root, authenticate and link/deploy with the Vercel CLI: `npx vercel login`, then `npx vercel`. This deploys the current working tree; no Git commit is required. [`.vercelignore`](.vercelignore) excludes local databases, uploads, and environment files. Do not open the preview site yet.
-6. In Vercel **Settings → Environment Variables**, set the same Turso URL/token and admin username/password for **Production** and **Preview**. `GEMINI_API_KEY` is optional. Do not put credentials in frontend files or commit them.
+6. In Vercel **Settings → Environment Variables**, set the same Turso URL/token and admin username/password for **Production** and **Preview**. Add the Resend/Firebase variables to the environments where OTP registration is enabled. `GEMINI_API_KEY` is optional. Do not put credentials in frontend files or commit them.
 7. Deploy production with `npx vercel --prod`. Then visit `/api/health`; a successful response includes `"ok": true`. The first function initialization adds any newer schema changes and demo seeds. The administrator dashboard is at `/admin/index.html`; its APIs still require an administrator login. Test the same site URL from another device or network and verify updates are shared.
 
-Vercel functions run in Singapore (`sin1`). Uploaded images and private farmer documents are stored in Turso. Individual upload requests are limited to about 4.4 MB to stay within Vercel's function request limit. Check Vercel Hobby and Turso Free plan quotas and terms before sharing the site; free-tier limits and eligibility can change.
+Vercel functions run in Singapore (`sin1`). Uploaded images and any legacy farmer-document records are stored in Turso. Individual upload requests are limited to about 4.4 MB to stay within Vercel's function request limit. Check Vercel Hobby and Turso Free plan quotas and terms before sharing the site; free-tier limits and eligibility can change.
 
 The migration keeps the local databases in place. Keep the backup until you have checked the hosted accounts, orders, listings, and admin access.
 
-This makes the demo reachable over HTTPS, but does not turn demo workflows into production services: OTP codes are shown on-screen, payment options are labels only, and the platform does not provide production-grade account recovery, email/SMS delivery, payment processing, or marketplace compliance. Review privacy, legal, security, and operational requirements before accepting real users or sensitive information.
+This makes the demo reachable over HTTPS, but does not turn demo workflows into production services: payment options are labels only, and the platform does not provide production-grade account recovery, payment processing, or marketplace compliance. Email/SMS OTP delivery depends on the configured providers. Review privacy, legal, security, and operational requirements before accepting real users or sensitive information.
+
+### Email and phone OTP setup
+
+OTP delivery is not simulated. Registration fails closed with a setup message until its provider is configured.
+
+1. In Resend, create an API key and verify the sender domain/address. Set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` in the private `.env` file. The server calls Resend directly; the key is never sent to the browser.
+2. In Firebase, create a Web App, enable Phone Number sign-in, set SMS regions/limits, and configure reCAPTCHA and authorized domains. Firebase does not support phone authentication from `localhost`; real SMS testing requires an authorized non-local domain. For an optional Vercel deployment, authorize the deployed hostname in Firebase before testing SMS there.
+3. Set `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, and `FIREBASE_APP_ID` from that Firebase Web App in `.env`. The web API key is public Firebase client configuration, not an admin credential; restrict it to the needed Firebase Authentication APIs and appropriate websites. Never put a Firebase service-account key in the frontend.
+4. Restart the server. Email codes expire in 10 minutes; outstanding OTP challenges are invalidated by a server restart. Firebase controls SMS delivery and verification. The server limits OTP requests by IP/contact and verification attempts. Provider quotas, SMS pricing, region rules, and delivery are controlled by Resend/Firebase.
 
 ### Environment variables
 
@@ -176,6 +188,12 @@ This makes the demo reachable over HTTPS, but does not turn demo workflows into 
 | `TRUST_PROXY` | `false` | Trust the reverse proxy's `X-Forwarded-Proto` header for HTTPS origin checks |
 | `GEMINI_API_KEY` | (none) | Google Gemini API key for the assistant. Read only by the server |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name (letters, numbers, `.` and `-` only) |
+| `RESEND_API_KEY` | (none) | Resend server API key for email OTP delivery |
+| `RESEND_FROM_EMAIL` | (none) | Verified Resend sender address |
+| `FIREBASE_API_KEY` | (none) | Firebase web API key used for phone authentication |
+| `FIREBASE_AUTH_DOMAIN` | (none) | Firebase web app auth domain |
+| `FIREBASE_PROJECT_ID` | (none) | Firebase project ID |
+| `FIREBASE_APP_ID` | (none) | Firebase web app ID |
 
 **How `.env` works:** on startup, `backend/server.js` loads `.env` from the project root (the folder with `README.md` and `.env.example`, not `backend/`) if it exists; the server also starts without it. Variables already set in the terminal take precedence over `.env`. `ANIMO_ADMIN_USERNAME` and `ANIMO_ADMIN_PASSWORD` only set the admin password the **first** time that admin account is created; changing the password in `.env` later does not change an existing admin's password.
 
@@ -216,12 +234,12 @@ AniMo/
 │   │                       #   home, marketplace, product-details, farmers, farmer-profile,
 │   │                       #   recipe-discovery, recipe-details, recipe-packages, package-details,
 │   │                       #   local-map, cart, checkout, chat, login, register, profile, about,
-│   │                       #   farmer-dashboard
+│   │                       #   farmer-dashboard, legal
 │   └── shared/
 │       ├── css/            # Global styles, components, navbar, footer
-│       ├── js/             # API client, cart, navigation + assistant, local map, reviews, theme, catalog data
+│       ├── js/             # API client, cart, navigation + assistant, policies, local map, reviews, theme, catalog data
 │       └── assets/         # Logo, icons, and listing/profile photos by category
-├── data/                   # Local SQLite databases and demo seed data
+├── data/                   # Local SQLite databases and demo seed data (private, not served)
 ├── docs/
 │   └── screenshots/        # Layout screenshots
 ├── development-days/       # Learning snapshots from HTML-only to the connected app
@@ -241,18 +259,22 @@ The databases are **not tracked in Git**. On first run the server creates three 
 
 | File | Contents |
 |------|----------|
-| `users.sqlite` | Accounts (scrypt password hashes), profiles (name, picture, contact, account type), sessions, OTP challenges, farmer applications, orders (payment label, delivery coordinates), chats, and reviews |
+| `users.sqlite` | Accounts (scrypt password hashes), profiles (name, picture, contact, consent versions/timestamps), sessions, OTP challenges, farmer applications, orders (payment label, delivery coordinates, consent timestamp), chats, and reviews |
 | `listings.sqlite` | Products, farmers, recipes, meal kits, image paths, listing owner and review status, seed settings |
 | `ai.sqlite` | Assistant knowledge entries and cached map search locations |
 
-The `uploads` and `farmer_documents` tables store uploaded images and farmer verification files as database blobs. Farmer documents are returned only through the administrator-protected API. `catalog-image-map.json` and `expanded-demo-data.js` are tracked demo seed data used by the server.
+Also in `data/`:
+
+- `catalog-image-map.json` and `expanded-demo-data.js`: demo catalog seed data (tracked in Git; the server needs them to start).
+
+The `uploads` table stores uploaded catalog and profile images as database blobs. Older local databases may contain farmer-document records, but current registration collects seller profile details only.
 
 Notes:
 
 - SQLite may also create `*.sqlite-shm` and `*.sqlite-wal` files while running. This is normal; they belong to the database and are not tracked either.
-- **Back up** by stopping the server, then copying the whole runtime data folder (`data/` by default).
-- **Start fresh** by stopping the server, then deleting `*.sqlite*` from the runtime data folder (all `.sqlite`, `-shm`, and `-wal` files together). The next start creates and seeds new databases. Your accounts, orders, and chats are lost, so back up first if you need them.
-- ⚠️ `data/` contains personal information (orders, contacts, farmer documents). **Keep it private.**
+- **Back up** by stopping the server, then copying the whole `data/` folder.
+- **Start fresh** by stopping the server, then deleting `data/*.sqlite*` (all `.sqlite`, `-shm`, and `-wal` files together). The next start creates and seeds new databases. Your accounts, orders, and chats are lost, so back up first if you need them.
+- ⚠️ `data/` contains personal information (orders, contacts, and account data). **Keep it private.** Older local databases may still have farmer document uploads; current registration no longer requests them.
 
 Uploaded catalog/profile images are validated and stored in the database; they're served without exposing the database. Existing built-in visuals are organized under `frontend\shared\assets\`: brand/profile photos at the root and categorized `icons\`, `marketplace\`, `farmers\`, `recipes\`, and `meal_kits\` folders. The Home map loads Leaflet from unpkg and map data/tiles from OpenStreetMap-compatible services; these are the only required third-party map assets/services.
 
@@ -266,7 +288,7 @@ Locally, start the server with the admin variables set, open the **private admin
 |------|-----------------|
 | 📦 Listings | Add, edit, and remove products, farmers, recipes, and meal kits; upload listing photos |
 | ✅ Listing review | Approve or reject listings submitted by farmers |
-| 🧑‍🌾 Farmer applications | Review farmer details and documents, then approve or reject the application |
+| 🧑‍🌾 Farmer applications | Review seller-submitted profile details, then approve or reject the application. This is not external identity verification. |
 | 🧾 Orders | Change order and delivery status |
 | 🤖 Assistant data | Add, edit, enable, or remove the assistant's knowledge entries |
 
@@ -279,7 +301,7 @@ Customer profile pictures are managed by users on their own profile page and sav
 - **Backend:** Node.js (built-in HTTP server, `node:crypto`) and `@libsql/client`
 - **Frontend:** HTML, CSS, Vanilla JavaScript
 - **Data Storage:** Local SQLite (`users.sqlite`, `listings.sqlite`, `ai.sqlite`) or shared Turso/libSQL
-- **Auth:** scrypt password hashing, hashed session tokens in `HttpOnly` cookies, local demo OTP
+- **Auth:** scrypt password hashing, hashed session tokens in `HttpOnly` cookies, Resend email OTP, Firebase phone OTP, same-origin checks, and OTP rate limits
 - **Maps:** Leaflet with OpenStreetMap tiles, Nominatim geocoding, and OSRM routing (no API key)
 - **Assistant:** local knowledge answers, optional [Google Gemini API](https://ai.google.dev/gemini-api/docs) (REST, called with Node's built-in `fetch`)
 
@@ -290,10 +312,11 @@ Customer profile pictures are managed by users on their own profile page and sav
 - Passwords are **hashed**, not reversibly encrypted, with a random salt per user.
 - Repeated failed sign-ins are temporarily locked out.
 - The admin dashboard is only reachable through a random `/control/<code>` URL that changes on every restart, and only for the administrator account.
-- Farmer verification documents are stored as private database blobs and are only served to the admin.
-- The local server binds only to `127.0.0.1` by default. For public hosting, use Vercel with Turso as described above.
-- Do not expose a local development server directly to the internet. Public hosting still needs backups, monitoring, production-grade rate limiting, and a reviewed security setup.
+- New farmer applications collect profile details only; they do not collect identity, address, bank, or accreditation documents.
+- The local server binds only to `127.0.0.1` by default; optional public hosting uses Vercel with Turso as described above. Do not expose the local development server directly to the internet.
+- 🚫 **This remains a prototype.** A public deployment needs HTTPS, secure hosting, durable rate limiting, backups, monitoring, operational response plans, and reviewed security/privacy work.
 - Checkout records demo orders and **does not process payments**.
+- The Resend API key stays server-side. Firebase's web API key is public client configuration; restrict it to the required Firebase Authentication APIs and websites, and never expose service-account credentials.
 - The Gemini API key stays on the server: it is read from `.env` (or the terminal), sent only to Google in a request header, and never included in pages, browser scripts, or logs.
 - When a key is set, each assistant question, recent chat turns, and matching catalog/help snippets are sent to Google. Account details (names, emails, addresses, orders) are never sent. On the **free tier, Google may use this content to improve its products**, so the chat panel asks users not to type personal information.
 
@@ -311,6 +334,8 @@ Customer profile pictures are managed by users on their own profile page and sav
 | Server stops with an admin username error | That username already belongs to a customer account; choose another |
 | Turso connection configuration error | Set both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, or leave both empty |
 | Farmer can't sign in | An admin must approve the farmer application first |
+| OTP says provider is not configured | Set the Resend sender/key or all Firebase web-app values in `.env`, verify sender/domain and Firebase phone-auth/reCAPTCHA settings, then restart |
+| OTP provider rejects a request | Check the provider's domain/authorized-host setup, Firebase SMS region/quota and billing settings, and Resend sender verification. AniMo does not reveal provider credentials in the browser |
 | Assistant shows `AI offline · set GEMINI_API_KEY` | No key is set. Add `GEMINI_API_KEY` to `.env` and restart (optional; built-in answers still work) |
 | Key is set but the assistant stays offline | The key is invalid or revoked. The terminal shows `Gemini error 400` or `403`; create a new key in Google AI Studio and restart |
 | Assistant shows `AI busy` | Gemini returned 429 (free usage limit reached). Wait a minute and try again |

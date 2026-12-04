@@ -15,13 +15,15 @@ before(async () => {
   dataDirectory = await mkdtemp(path.join(os.tmpdir(), 'animo-deployment-test-'));
   const port = 18000 + Math.floor(Math.random() * 20000);
   baseUrl = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['backend/server.js'], {
+  server = spawn(process.execPath, ['-r', path.resolve(__dirname, '..', 'test-support', 'mock-resend.js'), 'backend/server.js'], {
     cwd: path.resolve(__dirname, '..'),
     env: {
       ...process.env,
       ANIMO_DATA_DIR: dataDirectory,
       ANIMO_ADMIN_USERNAME: 'testadmin',
       ANIMO_ADMIN_PASSWORD: 'local-only-test-password-123',
+      RESEND_API_KEY: 'test-resend-key',
+      RESEND_FROM_EMAIL: 'test@example.test',
       NODE_ENV: 'test',
       TURSO_DATABASE_URL: '',
       TURSO_AUTH_TOKEN: '',
@@ -74,11 +76,18 @@ async function request(url, method = 'GET', body, cookie) {
 }
 
 async function verifyContact(contact) {
-  const sent = await request('/api/auth/otp/send', 'POST', { contact });
+  const outputStart = output.length;
+  const sent = await request('/api/auth/otp/send', 'POST', {
+    contact,
+    privacyNoticeAccepted: true,
+    privacyNoticeVersion: '2026-12-04'
+  });
   assert.equal(sent.response.status, 200);
+  const code = output.slice(outputStart).match(/TEST_EMAIL_OTP:(\d{6})/)?.[1];
+  assert.ok(code, 'The test email provider should capture the delivered OTP.');
   const verified = await request('/api/auth/otp/verify', 'POST', {
     challengeId: sent.data.challengeId,
-    code: sent.data.demoCode
+    code
   });
   assert.equal(verified.response.status, 200);
   return sent.data.challengeId;
@@ -125,6 +134,9 @@ test('public site, buyer account, uploads, orders, reviews, and admin catalog', 
     contact,
     password: 'test-password-123',
     termsAccepted: true,
+    termsVersion: '2026-12-04',
+    privacyNoticeAccepted: true,
+    privacyNoticeVersion: '2026-12-04',
     otpChallengeId: challengeId,
     profilePicture: ''
   });
@@ -150,7 +162,8 @@ test('public site, buyer account, uploads, orders, reviews, and admin catalog', 
     fulfillment: 'delivery',
     paymentMethod: 'cod',
     contactName: 'Test Buyer',
-    address: 'Test address'
+    address: 'Test address',
+    privacyConsent: true
   }, buyerCookie);
   assert.equal(order.response.status, 201);
 
@@ -191,21 +204,9 @@ test('public site, buyer account, uploads, orders, reviews, and admin catalog', 
   assert.equal(deleted.response.status, 200, `${JSON.stringify(deleted.data)}\n${output}`);
 });
 
-test('farmer verification documents remain private and available to admins', async () => {
+test('farmer applications store profile details without collecting verification documents', async () => {
   const contact = `farmer-${Date.now()}@example.test`;
   const challengeId = await verifyContact(contact);
-  const documentData = `data:application/pdf;base64,${Buffer.from('%PDF-1.4\nAniMo test\n').toString('base64')}`;
-  const documents = {};
-  for (const purpose of ['governmentId', 'proofOfAddress', 'bankProof']) {
-    const uploaded = await request('/api/auth/otp/documents', 'POST', {
-      challengeId,
-      purpose,
-      document: { name: `${purpose}.pdf`, data: documentData }
-    });
-    assert.equal(uploaded.response.status, 201);
-    documents[purpose] = uploaded.data.documentId;
-  }
-
   const username = `farmer${Date.now()}`;
   const farmer = await request('/api/auth/register', 'POST', {
     accountType: 'farmer',
@@ -214,6 +215,9 @@ test('farmer verification documents remain private and available to admins', asy
     contact,
     password: 'test-password-123',
     termsAccepted: true,
+    termsVersion: '2026-12-04',
+    privacyNoticeAccepted: true,
+    privacyNoticeVersion: '2026-12-04',
     otpChallengeId: challengeId,
     profilePicture: '',
     applicantType: 'individual',
@@ -222,8 +226,7 @@ test('farmer verification documents remain private and available to admins', asy
       location: 'Lucena, Quezon',
       specialty: 'Vegetables',
       story: 'A test farm.'
-    },
-    documents
+    }
   });
   assert.equal(farmer.response.status, 202);
 
@@ -240,8 +243,15 @@ test('farmer verification documents remain private and available to admins', asy
     undefined,
     adminCookie
   );
-  assert.equal(document.response.status, 200);
-  assert.ok(document.data.toString().startsWith('%PDF-'));
+  assert.equal(document.response.status, 404);
+  assert.deepEqual(application.documents, {
+    profile: {
+      name: 'Test Farm',
+      location: 'Lucena, Quezon',
+      specialty: 'Vegetables',
+      story: 'A test farm.'
+    }
+  });
 
   const approved = await request(`/api/admin/farmer-applications/${application.userId}`, 'PATCH', { status: 'approved' }, adminCookie);
   assert.equal(approved.response.status, 200);

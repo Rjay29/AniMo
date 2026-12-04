@@ -341,7 +341,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div><h3>${escapeHtml(profile.name || application.displayName)} <span class="farmer-review-state">${escapeHtml(application.status)}</span></h3>
           <p>${escapeHtml(application.applicantType)} · ${escapeHtml(profile.location || '')} · ${escapeHtml(application.contact)}</p>
           <p>${escapeHtml(profile.specialty || '')} — ${escapeHtml(profile.story || '')}</p>
-          <div class="application-documents">${documentLinks || '<span>No documents attached.</span>'}</div></div>
+          <div class="application-documents">${documentLinks || '<span>Profile-only review. Identity and accreditation are not independently verified.</span>'}</div></div>
         ${application.status === 'pending' ? `<div class="listing-actions"><button class="btn btn-primary" data-approve-application="${application.userId}" type="button">Approve</button><button class="btn btn-secondary" data-reject-application="${application.userId}" type="button">Reject</button></div>` : ''}
       </article>`;
     }).join('') : '<div class="empty-state" role="status"><p class="empty-state-title">No farmer applications</p><p>New applications will appear here for review.</p></div>';
