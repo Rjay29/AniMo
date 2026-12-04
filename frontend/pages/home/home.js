@@ -18,20 +18,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       featuredProducts = featured.products;
       document.getElementById('featured-listing-count').textContent = String(featured.count);
       document.getElementById('featured-description').textContent = featured.count
-        ? 'The most ordered products this week.'
-        : 'No product has reached 10 orders yet. Qualifying products and top-five ties appear here automatically.';
-      document.getElementById('seasonal-title').textContent = `Featured this week: ${featured.count} product${featured.count === 1 ? '' : 's'}`;
+        ? 'Listings with at least 10 order records are shown; ties at fifth place are included.'
+        : 'No listing has reached the 10-order-record threshold yet.';
+      document.getElementById('seasonal-title').textContent = `Featured listings: ${featured.count}`;
     }
   } catch (error) {
     document.getElementById('featured-listing-count').textContent = '0';
     document.getElementById('featured-description').textContent = 'Featured listings could not be loaded.';
   }
 
-  // Seasonal Picks
+  // Featured listings
   if (featuredContainer) {
     featuredContainer.innerHTML = featuredProducts.length
       ? featuredProducts.map((product) => ui.renderProductCard(product, { variant: 'minimal' })).join('')
-      : '<div class="empty-state" role="status"><p class="empty-state-title">No featured products yet</p><p>Products appear here once they reach 10 verified orders.</p></div>';
+      : '<div class="empty-state" role="status"><p class="empty-state-title">No featured products yet</p><p>Products will appear here when listings are available.</p></div>';
   }
 
   // Recipe Highlights

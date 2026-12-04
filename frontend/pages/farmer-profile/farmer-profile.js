@@ -24,14 +24,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       <p>${ui.escapeHTML(farmer.story)}</p>
       <div class="detail-meta">
         <span class="tag">${ui.escapeHTML(farmer.specialty)}</span>
-        <span class="tag">${ui.escapeHTML(farmer.followers)} community followers</span>
       </div>
-      <h3>What they offer</h3>
-      <ul>
-        <li>Seasonal vegetables and fresh herbs</li>
-        <li>Small-batch pantry goods from local harvests</li>
-        <li>Transparent pricing and direct farmer support</li>
-      </ul>
+      <h3>Current listings</h3>
+      <p>Check this seller's listings for product details, availability, and fulfillment options.</p>
       <div class="detail-actions">
         ${farmer.ownerId ? `<a href="../chat/chat.html?userId=${encodeURIComponent(farmer.ownerId)}" class="btn btn-primary">Message this farmer</a>` : ''}
         <a href="../farmers/farmers.html" class="btn btn-secondary">Back to farmers</a>

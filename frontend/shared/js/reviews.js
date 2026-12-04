@@ -42,18 +42,18 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="product-review-head">
           <div>
             <strong class="product-review-name">${escape(review.displayName)}</strong>
-            <div class="product-review-meta">Verified buyer · ${escape(review.created_at)}</div>
+            <div class="product-review-meta">Order marked complete in AniMo · ${escape(review.created_at)}</div>
           </div>
           <div class="product-review-rating">${stars(review.rating)}<span>${review.rating}/5</span></div>
         </div>
         <p class="product-review-comment">${escape(review.comment || 'Left a rating without a written comment.')}</p>
       </article>`).join('')
-      : '<div class="empty-state" role="status"><p class="empty-state-title">No reviews yet</p><p>Ratings and comments appear after a delivered order.</p></div>';
+      : '<div class="empty-state" role="status"><p class="empty-state-title">No reviews yet</p><p>Ratings and comments appear after an order record is marked complete.</p></div>';
 
     const canReview = Boolean(result.canReview);
     form.hidden = !canReview;
     eligibility.hidden = canReview;
-    eligibility.textContent = canReview ? '' : 'You can rate and comment after your order for this item has been delivered.';
+    eligibility.textContent = canReview ? '' : 'You can rate and comment after an order containing this item is marked complete in AniMo.';
   }
 
   form.addEventListener('submit', async (event) => {

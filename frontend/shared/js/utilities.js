@@ -209,7 +209,7 @@ function renderFarmerCard(farmer, { variant = 'minimal' } = {}) {
   return renderCard({
     image: farmer.image,
     imageAlt: farmer.name,
-    placeholder: 'Local grower',
+    placeholder: 'Seller profile',
     href: `../farmer-profile/farmer-profile.html?id=${encodeURIComponent(farmer.id)}`,
     meta: escapeHTML(farmer.location),
     rating: renderRating(farmer),

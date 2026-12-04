@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   })[character]);
   try {
     ({ user } = await window.aniMoApi('/api/auth/me'));
-    if (!['customer', 'farmer'].includes(user.role)) throw new Error('Chat is available to buyers and verified farmers.');
+    if (!['customer', 'farmer'].includes(user.role)) throw new Error('Chat is available to buyers and administrator-approved farmer accounts.');
     const targetId = new URLSearchParams(location.search).get('userId');
     if (targetId) {
       const { conversation } = await window.aniMoApi('/api/chat/start', {
@@ -34,8 +34,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     list.innerHTML = conversations.length ? conversations.map((conversation) => {
       const partner = user.id === conversation.customer_id ? conversation.farmer_username : conversation.buyer_username;
       const recentMessage = conversation.messages.length ? escape(conversation.messages.at(-1).body.slice(0, 60)) : 'No messages yet';
-      const deliveredOrders = (conversation.relatedOrders || []).filter((order) => order.status === 'completed').length;
-      const orderSummary = deliveredOrders ? ` · ${deliveredOrders} delivered order${deliveredOrders === 1 ? '' : 's'}` : '';
+      const completedOrders = (conversation.relatedOrders || []).filter((order) => order.status === 'completed').length;
+      const orderSummary = completedOrders ? ` · ${completedOrders} completed order record${completedOrders === 1 ? '' : 's'}` : '';
       return `<button type="button" class="conversation-option${activeId === conversation.id ? ' active' : ''}" data-conversation="${conversation.id}">${escape(partner)}<small>${recentMessage}${orderSummary}</small></button>`;
     }).join('') : '<p>No conversations yet. Open a farmer profile to start a chat.</p>';
     if (!activeId && conversations.length) activeId = conversations[0].id;
@@ -49,8 +49,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const relatedOrders = (conversation.relatedOrders || []).filter((order) => order.status === 'completed');
     const ordersNote = relatedOrders.length ? `
-      <aside class="chat-order-context" aria-label="Related delivered orders">
-        <strong>Delivered orders connected to this chat</strong>
+      <aside class="chat-order-context" aria-label="Related completed order records">
+        <strong>Completed order records connected to this chat</strong>
         <div>${relatedOrders.map((order) => `<span>${escape(order.id)}</span>`).join('')}</div>
       </aside>` : '';
     messages.innerHTML = `${ordersNote}${conversation.messages.length ? conversation.messages.map((message) => `

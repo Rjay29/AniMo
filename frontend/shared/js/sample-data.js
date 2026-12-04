@@ -4,15 +4,14 @@ window.aniMoData = {
   products: [
     {
       id: 'okra',
-      name: 'Golden Okra',
+      name: 'Okra',
       category: 'Vegetables',
       price: 49,
       unit: 'bundle',
       farm: 'Timpla Community Farm',
       location: 'Lucena, Quezon',
-      rating: 4.8,
-      description: 'Fresh okra harvested early morning for a crisp bite and vibrant green color.',
-      tags: ['Local', 'Farm Fresh', 'High Fiber'],
+      description: 'Illustrative okra listing. Confirm product details with the seller.',
+      tags: ['Vegetable'],
       stock: 18,
       deliveryAvailable: true,
       pickupAvailable: true
@@ -23,11 +22,10 @@ window.aniMoData = {
       category: 'Pantry',
       price: 120,
       unit: 'jar',
-      farm: 'Arawan Organic Valley',
+      farm: 'Arawan Valley Growers',
       location: 'Bacolod, Negros',
-      rating: 4.9,
-      description: 'Naturally sweet coconut sugar with a caramel finish, perfect for drinks and desserts.',
-      tags: ['Organic', 'Single Origin', 'Unrefined'],
+      description: 'Illustrative coconut sugar listing. Confirm product details with the seller.',
+      tags: ['Coconut', 'Pantry'],
       stock: 12,
       deliveryAvailable: true,
       pickupAvailable: true
@@ -40,9 +38,8 @@ window.aniMoData = {
       unit: 'pack',
       farm: 'Kusina ng Bukid',
       location: 'Cagayan de Oro',
-      rating: 4.7,
-      description: 'Crispy and lightly salted cassava chips made from farm-grown roots.',
-      tags: ['Crispy', 'Snack', 'Small Batch'],
+      description: 'Seller listing for cassava chips. Confirm ingredients and product details with the seller.',
+      tags: ['Crispy', 'Snack'],
       stock: 26,
       deliveryAvailable: true,
       pickupAvailable: false
@@ -55,9 +52,8 @@ window.aniMoData = {
       unit: 'sack',
       farm: 'Bayanihan Rice Collective',
       location: 'Nueva Ecija',
-      rating: 4.9,
-      description: 'Aromatic native rice with a nutty scent and soft, fluffy texture.',
-      tags: ['Heritage', 'Whole Grain', 'Sustainable'],
+      description: 'Illustrative native rice listing. Confirm product details with the seller.',
+      tags: ['Rice'],
       stock: 30,
       deliveryAvailable: false,
       pickupAvailable: true
@@ -70,9 +66,8 @@ window.aniMoData = {
       unit: 'bundle',
       farm: 'Sibol sa Hapon',
       location: 'Cebu',
-      rating: 4.6,
-      description: 'Young malunggay leaves packed with nutrients and perfect in soups and stir-fries.',
-      tags: ['Leafy Green', 'Nutritious', 'Local'],
+      description: 'Illustrative malunggay leaves listing. Confirm product details with the seller.',
+      tags: ['Leafy Green'],
       stock: 20,
       deliveryAvailable: true,
       pickupAvailable: true
@@ -85,9 +80,8 @@ window.aniMoData = {
       unit: 'pack',
       farm: 'Bicol Harvest Co-op',
       location: 'Legazpi, Albay',
-      rating: 4.8,
-      description: 'Fiery and aromatic chili peppers sourced from Bicol’s pepper farms.',
-      tags: ['Hot', 'Spicy', 'Small Batch'],
+      description: 'Illustrative chili pepper listing. Confirm origin and product details with the seller.',
+      tags: ['Hot', 'Spicy'],
       stock: 14,
       deliveryAvailable: false,
       pickupAvailable: true
@@ -99,32 +93,26 @@ window.aniMoData = {
     {
       id: 'timpla',
       name: 'Timpla Community Farm',
-      type: 'Group of farmers',
+      type: 'Sample seller',
       location: 'Lucena, Quezon',
-      specialty: 'Seasonal vegetables and herbs',
-      story: 'A family-run farm growing vegetables using regenerative methods and traditional soil care.',
-      rating: 4.9,
-      followers: 1200
+      specialty: 'Vegetables and herbs',
+      story: 'Illustrative seller profile. Details are not independently verified.'
     },
     {
       id: 'arawan',
-      name: 'Arawan Organic Valley',
-      type: 'Group of farmers',
+      name: 'Arawan Valley Growers',
+      type: 'Sample seller',
       location: 'Bacolod, Negros',
-      specialty: 'Organic sweeteners and pantry goods',
-      story: 'We cultivate coconut and sugar cane with a low-waste approach to support healthier communities.',
-      rating: 4.8,
-      followers: 980
+      specialty: 'Sweeteners and pantry goods',
+      story: 'Illustrative seller profile. Details are not independently verified.'
     },
     {
       id: 'kusina',
       name: 'Kusina ng Bukid',
-      type: 'Individual producer',
+      type: 'Sample seller',
       location: 'Cagayan de Oro',
       specialty: 'Root crops and snacks',
-      story: 'From a village kitchen and a small-holder farm, local harvests become comforting pantry favorites.',
-      rating: 4.7,
-      followers: 860
+      story: 'Illustrative seller profile. Details are not independently verified.',
     }
   ],
 
@@ -138,7 +126,7 @@ window.aniMoData = {
       difficulty: 'Easy',
       ingredients: ['bamboo shoots', 'coconut milk', 'chili', 'malunggay'],
       productIds: ['malunggay', 'siling-labuyo', 'coconut'],
-      description: 'A rich and creamy Filipino dish featuring local greens and tropical coconut flavor.',
+      description: 'A rich and creamy Filipino dish with greens and coconut.',
       steps: [
         'Rinse and slice the bamboo shoots. Blanch them for 5 minutes, then drain.',
         'Simmer coconut milk in a pot over medium heat. Stir gently so it does not scorch.',
@@ -150,12 +138,12 @@ window.aniMoData = {
     {
       id: 'vegetable-adobo',
       name: 'Vegetable Adobo Bowl',
-      category: 'Healthy Bowl',
+      category: 'Meal Bowl',
       time: '25 min',
       difficulty: 'Easy',
       ingredients: ['okra', 'eggplant', 'native rice', 'soy'],
       productIds: ['okra', 'native-rice'],
-      description: 'A savory adobo-inspired bowl using locally grown vegetables and fragrant rice.',
+      description: 'An adobo-inspired bowl with vegetables and rice.',
       steps: [
         'Cook native rice according to its package directions.',
         'Mix soy sauce, vinegar, garlic, and pepper in a small bowl.',
@@ -172,7 +160,7 @@ window.aniMoData = {
       difficulty: 'Easy',
       ingredients: ['coconut sugar', 'banana', 'milk'],
       productIds: ['coconut'],
-      description: 'A naturally sweet smoothie quickly made with local ingredients and a tropical taste.',
+      description: 'A smoothie made with banana, milk, and coconut sugar.',
       steps: [
         'Peel and slice a ripe banana.',
         'Add banana, chilled milk, and coconut sugar to a blender.',
@@ -188,7 +176,7 @@ window.aniMoData = {
       difficulty: 'Easy',
       ingredients: ['cassava', 'chili', 'garlic'],
       productIds: ['cassava', 'siling-labuyo'],
-      description: 'A crisp, spicy snack inspired by regional cassava and chili harvests.',
+      description: 'A snack made with cassava, chili, and garlic.',
       steps: [
         'Cut peeled cassava into bite-sized pieces and boil until just tender.',
         'Drain thoroughly and pat the pieces dry.',
@@ -205,7 +193,7 @@ window.aniMoData = {
       difficulty: 'Easy',
       ingredients: ['malunggay', 'native rice', 'coconut milk'],
       productIds: ['malunggay', 'native-rice', 'coconut'],
-      description: 'A simple, nourishing rice soup finished with local greens and coconut milk.',
+      description: 'A rice soup finished with greens and coconut milk.',
       steps: [
         'Rinse the rice and simmer it in water until soft.',
         'Stir in coconut milk and simmer gently for 5 minutes.',
@@ -222,35 +210,35 @@ window.aniMoData = {
       name: 'Sinigang Starter Kit',
       price: 420,
       productIds: ['okra', 'malunggay', 'siling-labuyo'],
-      description: 'Includes tamarind, greens, peppers, and fresh vegetables for a classic sour soup.'
+      description: 'A recipe package listing with tamarind, greens, peppers, and vegetables.'
     },
     {
       id: 'adobo-kit',
       name: 'Adobo Essentials',
       price: 390,
       productIds: ['okra', 'native-rice', 'siling-labuyo'],
-      description: 'A complete package for a delicious local adobo with ingredients handpicked by nearby farms.'
+      description: 'A sample meal-kit listing with rice and vegetables. Confirm its contents with the seller.'
     },
     {
       id: 'vegetable-bowl-kit',
       name: 'Vegetable Bowl Kit',
       price: 280,
       productIds: ['okra', 'malunggay', 'native-rice'],
-      description: 'Fresh vegetables and native rice for a quick, balanced local meal.'
+      description: 'A recipe package listing with vegetables and native rice.'
     },
     {
       id: 'merienda-kit',
-      name: 'Local Merienda Kit',
+      name: 'Merienda Kit',
       price: 195,
       productIds: ['cassava', 'siling-labuyo'],
-      description: 'Small-batch cassava snacks with a spicy local dip.'
+      description: 'A sample meal-kit listing. Confirm included items and availability with the seller.'
     },
     {
       id: 'coconut-breakfast-kit',
       name: 'Coconut Breakfast Kit',
       price: 240,
       productIds: ['coconut', 'native-rice'],
-      description: 'Coconut sugar and local pantry essentials for a bright breakfast.'
+      description: 'A sample meal-kit listing with coconut sugar and rice.'
     }
   ],
 
@@ -358,7 +346,7 @@ window.aniMoData = {
       if (id === 'farmer-cards' || id === 'farmerGrid') return cards((d.farmers || []).slice(0, id === 'farmer-cards' ? 3 : 12), ui.renderFarmerCard);
       if (id === 'nearbyProducts') {
         const items = (d.farmers || []).slice(0, 12);
-        return items.length ? items.map((f) => `<article class="nearby-item" role="listitem">${img(f.image, f.name, 'Local grower', 'nearby-seller-avatar')}<div class="nearby-item-copy"><strong>${esc(f.name)}</strong><span>${esc(f.location || 'Philippines')} · ${esc(f.specialty || 'Local seller')}</span><a href="../farmer-profile/farmer-profile.html?id=${encodeURIComponent(f.id)}">View seller</a></div></article>`).join('') : '';
+        return items.length ? items.map((f) => `<article class="nearby-item" role="listitem">${img(f.image, f.name, 'Seller profile', 'nearby-seller-avatar')}<div class="nearby-item-copy"><strong>${esc(f.name)}</strong><span>${esc(f.location || 'Location not listed')} · ${esc(f.specialty || 'Seller')}</span><a href="../farmer-profile/farmer-profile.html?id=${encodeURIComponent(f.id)}">View seller</a></div></article>`).join('') : '';
       }
       return '';
     };

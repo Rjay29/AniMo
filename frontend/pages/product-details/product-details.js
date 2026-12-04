@@ -89,21 +89,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div class="product-review-head">
           <div>
             <strong class="product-review-name">${ui.escapeHTML(review.displayName)}</strong>
-            <div class="product-review-meta">Verified buyer · ${ui.escapeHTML(review.created_at)}</div>
+            <div class="product-review-meta">Order marked complete in AniMo · ${ui.escapeHTML(review.created_at)}</div>
           </div>
           <div class="product-review-rating">${ui.renderStars(review.rating)}<span>${review.rating}/5</span></div>
         </div>
         <p class="product-review-comment">${ui.escapeHTML(review.comment || 'Left a rating without a written comment.')}</p>
-      </article>`).join('') : '<div class="empty-state" role="status"><p class="empty-state-title">No reviews yet</p><p>Reviews appear here after delivered orders are rated.</p></div>';
+      </article>`).join('') : '<div class="empty-state" role="status"><p class="empty-state-title">No reviews yet</p><p>Reviews appear after an order record is marked complete.</p></div>';
 
     const canReview = !!result.canReview;
     reviewForm.hidden = !canReview;
     reviewEligibility.hidden = canReview;
-    reviewEligibility.textContent = canReview ? '' : 'You can rate and comment on this product after your order has been delivered.';
+    reviewEligibility.textContent = canReview ? '' : 'You can rate and comment after an order containing this product is marked complete in AniMo.';
   }
   loadReviews().catch((error) => { summary.textContent = error.message; });
 
-  // Delivered Order Review Submission
+  // Completed Order Review Submission
   reviewForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     reviewStatus.classList.remove('error');

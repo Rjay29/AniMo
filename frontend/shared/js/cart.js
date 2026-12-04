@@ -32,8 +32,8 @@ function getItemByCartId(cartId) {
       ...recipePackage,
       id: cartId,
       unit: 'package',
-      farm: 'AniMo local farmer package',
-      location: 'Local farms',
+      farm: 'Meal kit listing',
+      location: 'See linked product listings',
       category: 'Recipe package',
       isPackage: true
     } : null;

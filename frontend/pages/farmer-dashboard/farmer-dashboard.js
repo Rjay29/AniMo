@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const { user } = await window.aniMoApi('/api/auth/me');
     if (user.role !== 'farmer') {
-      status.textContent = 'Only verified farmer accounts can manage listings.';
+      status.textContent = 'Only administrator-approved farmer accounts can manage listings.';
       form.hidden = true;
       return;
     }
@@ -73,7 +73,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('farmerOrders').innerHTML = orders.length ? orders.map((order) => `
       <article class="farmer-list-row">
         <div><strong>${escape(order.id)} · ${escape(order.username)}</strong><p>${order.items.map((item) => `${escape(item.name)} × ${escape(item.quantity)}`).join(', ')}</p><small>${escape(order.fulfillment)} · ${escape(order.status)} · ${escape(order.address)}</small></div>
-        ${order.status === 'completed' ? '<span class="badge badge-check">Delivered</span>' : `<button class="btn btn-primary" type="button" data-deliver-order="${escape(order.id)}">Mark delivered</button>`}
+        ${order.status === 'completed' ? '<span class="badge badge-check">Completed</span>' : `<button class="btn btn-primary" type="button" data-deliver-order="${escape(order.id)}">Mark complete</button>`}
       </article>`).join('') : '<div class="empty-state" role="status"><p class="empty-state-title">No orders yet</p><p>Orders for your listings will appear here.</p></div>';
   }
   try {
@@ -192,7 +192,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         method: 'PATCH',
         body: JSON.stringify({ status: 'completed' })
       });
-      status.textContent = 'Order marked delivered and available stock deducted.';
+      status.textContent = 'Order record marked complete and available stock deducted.';
       await Promise.all([loadOrders(), loadListings()]);
     } catch (error) {
       status.textContent = error.message;
